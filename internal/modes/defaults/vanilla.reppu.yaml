@@ -1,0 +1,93 @@
+# Vanilla: nothing added. No system prompt, no tools, no project memory;
+# only your messages and the model's replies. /context opens the whole
+# context in your editor, so you can write a system prompt or change any
+# message yourself.
+#
+# Every mode is a file like this one: the file name is the mode name
+# (NAME.reppu.yaml -> /mode NAME), and everything the mode does is written
+# below as steps. See README.md, "Writing a mode".
+description: nothing added; you edit the context yourself
+temperature: 0.7
+effort: low
+memory: false
+
+# The conversation: saved next to the session's transcript.
+state:
+  scope: session
+  init:
+    history: []
+
+templates:
+  system: ""
+  # The system message: your own from /context, or the one above.
+  system_message: '{{if has .state "system"}}{{.state.system}}{{else}}{{withMemory (tmpl "system")}}{{end}}'
+
+routines:
+  # Sends .user (plus a one-time .hint) with the conversation and keeps
+  # both. On any failure nothing is saved.
+  turn:
+    - append: {to: state.history, value: {role: user, content: "{{.user}}"}}
+    - trim:
+        list: state.history
+        reserve: "0"
+        notice: "chat: dropped {{.dropped}} old exchanges to stay within the budget"
+    - ask:
+        system: '{{template "system_message" .}}'
+        history: state.history
+        append_to_last: '{{if .hint}}{{"\n\n("}}{{.hint}}){{end}}'
+    - if: "{{not (trim .reply.raw)}}"
+      then:
+        - if: '{{eq .reply.finish "length"}}'
+          then:
+            - fail: "the model returned no text: the output budget ran out first; try /effort off"
+        - fail: the model returned no text
+    - append: {to: state.history, value: {role: assistant, content: '{{.reply.raw}}{{if .reply.cancelled}} [cancelled]{{end}}'}}
+    - output: "{{.reply.raw}}"
+    - save: true
+
+input:
+  steps:
+    - set:
+        user: '{{if .attachment}}{{.attachment}}{{"\n\n"}}{{end}}{{.args}}'
+        hint: ""
+    - call: turn
+
+commands:
+  - name: context
+    help: open the whole context in the editor
+    steps:
+      - edit_messages:
+          list: state.history
+          system: state.system
+          default_system: '{{withMemory (tmpl "system")}}'
+      - if: "{{.edited}}"
+        then:
+          - save: true
+          - info: 'context saved: {{len .state.history}} messages{{if has .state "system"}}, your own system prompt{{end}}'
+
+  - name: undo
+    help: remove the last exchange
+    steps:
+      - if: "{{not .state.history}}"
+        then:
+          - fail: nothing to undo
+      - truncate:
+          list: state.history
+          to: '{{$n := len .state.history}}{{if and (eq (str (last .state.history).role) "assistant") (gt $n 1)}}{{sub $n 2}}{{else}}{{sub $n 1}}{{end}}'
+      - save: true
+      - info: removed the last exchange
+
+  - name: retry
+    args: "[HINT]"
+    help: replace the last reply with a new one
+    steps:
+      - if: '{{$h := .state.history}}{{or (lt (len $h) 2) (ne (str (last $h).role) "assistant")}}'
+        then:
+          - fail: no reply to retry
+      - set:
+          user: "{{(index .state.history (sub (len .state.history) 2)).content}}"
+          hint: "{{trim .args}}"
+      - truncate:
+          list: state.history
+          to: "{{sub (len .state.history) 2}}"
+      - call: turn

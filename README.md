@@ -1,0 +1,527 @@
+# Reppu Harness
+
+A non-bloated harness for local AI, in the terminal. Out of the box Reppu
+adds nothing: **vanilla** mode sends only your messages, and `/context`
+opens the whole context in your editor so you can write the system prompt
+or change any message yourself. Everything else (the coding agent, chat,
+story, larp) is a mode defined in a YAML file you can read,
+change or copy; those modes are not part of Reppu and are kept
+separately. One small binary (about 9.5 MB, about 10 MB RSS at idle);
+its only dependency is `gopkg.in/yaml.v3`.
+
+The original specification is in [reppu.md](reppu.md).
+
+## Install
+
+```
+cd ~/reppu
+go build -trimpath -ldflags="-s -w" -o ~/.local/bin/reppu .
+```
+
+Needs Go 1.26. Tests: `go test ./...`; tests of the chat, code, larp and
+story modes read them from `~/reppu-modes` (or `REPPU_MODES_DIR`) and are
+skipped without them.
+Live tests against a running server: `REPPU_LIVE=1 go test ./live/...`.
+
+## Usage
+
+```
+reppu                       interactive session; the current directory is the project root
+reppu "add a save button"   run one task, then stay interactive
+reppu -p "task"             run one task non-interactively and exit
+reppu -C DIR                use DIR as the project root
+reppu --backend NAME        use this backend or running server, without asking
+reppu --effort low          off | low | high | xhigh for this run
+reppu --mode story          start in this mode (default: config default_mode, vanilla)
+reppu --resume              resume the last session of this project
+```
+
+Exit codes: 0 ok, 1 task failed, 2 usage error, 3 backend unreachable.
+
+In `-p` mode the answer goes to stdout and status lines to stderr. Commands
+that are not on the allowlist are denied.
+
+Type `/` to see all commands for the current mode, with descriptions. Keep typing
+to narrow the list; Tab completes the selected entry, Up/Down select, and Enter
+runs a complete command (or fills in one that still needs an argument, then lists
+its values, e.g. `/effort ` shows off, low, high, xhigh, auto).
+
+Mention files with `@path` (for example `fix the bug in @game.go`): the file's
+current contents are attached to that message, so the model does not have to
+read it first. Typing `@` lists project files; Tab or Enter completes, and a
+directory continues into its contents. Mentions follow the same rules as the
+read tool: only files inside the project, no binary files, at most 600 lines
+attached (the model can read the rest). A file you mention explicitly is sent
+even if it looks like a secrets file, but known token formats are redacted.
+Quote a name with spaces: `@"my photo.png"`.
+
+### Images
+
+Mention an image the same way, in any mode: `what is in @photo.png?`. PNG,
+JPEG, GIF, BMP and WebP files up to 20 MB inside the project are sent to the
+model (whether a format works is up to the server). The conversation keeps a
+copy in `.reppu/images/` and shows it as `[image: photo.png #…]`, so follow-up
+questions, `/retry` and `/resume` still see it; delete that line in `/context`
+to drop the image. The model needs vision support: for llama-server, start it
+with `--mmproj FILE`. If the server says its model cannot see images, Reppu
+tells you and leaves the image out.
+
+**Ctrl+V** pastes an image straight from the clipboard (a screenshot, a
+browser's "copy image", or one image file copied in a file manager, from any
+folder). It appears in the line as `[image: pasted #…]`; Backspace removes it
+in one go. With text in the clipboard it pastes the text. This needs
+`wl-paste` (wl-clipboard) on Wayland or `xclip` on X11.
+
+### Markdown
+
+On a terminal, replies in every mode are shown styled: headings, lists,
+emphasis, highlighted code blocks and tables. A table is drawn with aligned
+columns when its last row has arrived (until then a counter shows the rows
+received); long cells wrap to fit the window, and in a very narrow window
+each row becomes a list of `header: value` lines. Piped output and
+`NO_COLOR` print the Markdown as the model wrote it, and the conversation
+always keeps the original text.
+
+## Choosing a server
+
+An interactive start lists the AI servers that are running and asks which one
+to use:
+
+```
+running servers:
+  1  extensa     Extensa · qwen4-35b-a3b · 128K context
+  2  llama-8080  llama-server · gemma4-26b-a4b · 32K context · images
+server number (r = search again, q = quit):
+```
+
+It shows the configured backends that answer, plus any OpenAI-compatible
+server on this machine (llama-server, KoboldCpp, Ollama, LM Studio, …) on any
+port you listen on. Servers that are not in the config need no setup; they are
+named after their kind and port. `--backend NAME` skips the question, `-p` and
+piped input use `--backend` or `default_backend`, and `/backend` shows the list
+again and switches. If a server's context is smaller than the configured
+budget, Reppu lowers the prompt budget to three quarters of it.
+
+While a command runs, its last 5 output lines are shown live under the spinner
+with the elapsed time; the full output is kept for `/show`.
+
+**Sessions.** A session is everything from one sitting: the code agent's
+context, every chat mode's history (vanilla, chat and your own modes, with
+any `/context` edits), the larp scene, each mode's `/effort` and the
+mode you were in. Switch
+modes freely: each keeps its own context, and all of it is saved as you go.
+A session counts once something was done in it (a message, a model
+request, or a command that saved something, like `/scenario`); one left
+empty is deleted when you leave it and never shows up in `/resume`.
+`/new` starts a blank session; `/resume` lists recent sessions (newest
+first, with their mode, message count and first message) and `/resume N`
+switches to one, bringing every context back. After the first reply of a
+session the model names it in a few words (shown in the status line and in
+`/resume`); `/session title TEXT` renames it, and `"session_titles": false` in the
+config turns naming off. The naming request repeats the one just answered
+with the question added at the end, so a server with a prompt cache only
+reads the new tokens and the conversation stays cached. Project files (like `story.md`)
+and project memory are shared by all sessions.
+
+`--resume` restores the newest session (with something done in it) at start: the code-mode context, each chat mode's history and the last mode
+(unless `--mode` is given). A turn that ends early (Ctrl+C, or a stop for a
+repeated tool call) records "not run" results for the tool calls it skipped,
+and restored or text-mode history is repaired before it goes to a backend
+with structured tool calls (text-mode tool results become user messages), so
+strict OpenAI-compatible servers accept the next request.
+
+Esc closes the completion menu, and answers "no" at a `[y]es [n]o` prompt.
+
+Keys: arrows, Home/End, Ctrl+A/E/U/K/W, Up/Down history (kept in
+`~/.local/state/reppu/history`), Alt+Enter or a trailing `\` for a new line,
+bracketed paste for multi-line input, Ctrl+L to clear, Ctrl+D on an empty line
+to exit. Ctrl+C stops the current answer or command; at an empty prompt press
+it twice to exit.
+
+## Commands
+
+Commands come in three layers, and the same word means the same thing
+everywhere.
+
+**Everywhere.** These work in every mode, and no mode file can replace them:
+
+| Command | Action |
+|---|---|
+| `/help`, `/quit` | the commands of this mode; exit (also Ctrl+D) |
+| `/mode [NAME]` | list modes, or switch |
+| `/mode edit [NAME]` | edit (or create) a mode file; files changed outside Reppu are read again by themselves |
+| `/new` | new blank session (memory and project files are kept) |
+| `/resume [N]` | list recent sessions, or resume one with all its contexts |
+| `/session` | this session's title and totals (every request: modes, code turns, titles) |
+| `/session title TEXT`, `/session del N` | rename this session; delete a saved one (asks; transcript, larp scene, undo backups) |
+| `/memory` | characters, facts and notes in the editor; what you save replaces them |
+| `/remember TEXT` | add one fact to memory |
+| `/effort off\|low\|high\|xhigh\|auto` | thinking effort, per mode and saved with the session (auto: code modes) |
+| `/config` | settings in the editor; editor, budget, output limit and think_display apply at once |
+| `/backend [NAME\|N]` | list the running servers, or switch and re-detect capabilities |
+
+**The shared verbs.** Most modes have these, with one meaning each:
+
+| Verb | Meaning | vanilla, chat | code | story | larp |
+|---|---|---|---|---|---|
+| `/context` | see or edit what the model works from | edit the messages | token breakdown | open story.md | edit the conversation |
+| `/show [N]` | print recent output | | tool output | passages | exchanges |
+| `/undo` | take back the last change | last exchange | last file change | last passage or `/rewrite` | last exchange |
+| `/retry [HINT]` | redo the last reply; the hint is sent once | last reply | | last passage | last reply |
+| `/rewrite [INSTRUCTION]` | rewrite the whole thing at once | | | whole story | |
+
+**Mode-only commands:**
+- code: `/diff`, `/compact`, `/allow [PATTERN]`, `/deny PATTERN`, `/sandbox off`
+- larp: `/scenario`, `/auto`, `/image`, `/restart`
+
+`/help` lists the current mode's commands, and so does the `/` menu.
+
+## Modes
+
+Modes are files: `~/.config/reppu/modes/NAME.reppu.yaml` is mode `NAME`.
+The first run writes the built-in mode (vanilla) there; after that the
+folder is yours. To add other modes, copy their files in, for example:
+
+```
+cp ~/reppu-modes/*.reppu.yaml ~/.config/reppu/modes/
+```
+ When Reppu updates its built-in modes, it replaces only files you
+never edited (byte-identical to an earlier built-in) and says so, and
+deletes unedited copies of built-in modes that were removed (dialogue);
+edited and deleted files are left alone. Files you change outside Reppu
+are read again before your next input. `/mode edit [NAME]` opens a mode file in
+the editor (a new name creates a new mode from a template; a file that
+does not load can be edited again or reverted). A broken file is skipped
+with a warning; vanilla is always there.
+
+A mode file is the whole mode: its prompts **and** what each command does,
+written as steps. Reppu's Go code is only the step runner (plus the coding
+agent and its safety rules), so mode files are complete,
+working examples: copy one and change anything. See [Writing a mode](#writing-a-mode).
+
+The modes (vanilla is built in; the others are kept separately):
+
+- **vanilla** (default): nothing added. No system prompt, no tools, no
+  memory. `/context` opens the context (`=== system ===`, `=== user ===`,
+  `=== assistant ===` parts) in the editor; what you save is sent from the
+  next message on. Write a system part to give it one.
+- **chat**: plain questions and answers with a short system prompt and
+  project memory.
+- **code**: the agent with four tools: `read`, `write`, `edit`, `bash`.
+  Its `effort: auto` picks low for short, simple edits and high for the
+  rest.
+- **story**: each input says what happens next; the model's passage is
+  appended to `story.md`. `/retry [HINT]` writes the last passage again;
+  `/rewrite [INSTRUCTION]` sends the whole story and replaces `story.md`
+  with one coherent rewrite (for example `/rewrite fix the contradictions,
+  keep the ending`); it refuses stories too long for one reply, never saves
+  a reply cut off by the output limit, and `/undo` brings the previous
+  version back. `settings.tail_chars` (6000) is how much of the story end
+  each request carries, `settings.file` the story file.
+- **larp**: you play one character and the model plays another. Set the
+  scene with `/scenario me: Kai, a rookie pilot | char: Mira, a smuggler
+  captain | context: the docks at night, Kai is late` (each field can also be
+  changed alone, e.g. `/scenario context: a storm hits`; `/scenario clear`
+  removes the scene). Then type your character's lines; text in
+  (parentheses) is an out-of-character direction. `/restart` starts the
+  scene over with the same scenario. `/auto [short|medium|long] WHAT
+  HAPPENS` hands the AI the pen for one turn: it writes both characters,
+  yours included, following your direction and what it implies. `short`
+  (the default) keeps the normal pace; `medium` adds detail; `long` slows
+  right down with pauses, surroundings, inner thoughts and filler. The
+  paces are templates in the mode file (`pace_short`, …) plus the options
+  of `/auto`, so you can change them or add your own.
+  `/image [GUIDANCE]` writes a prompt for an image model (Krea 2) that
+  shows what is happening right now: one paragraph describing the people by
+  appearance (not by name), their poses, the place, the light and the shot.
+  The guidance steers it, e.g. `/image close-up of her face as she reads the
+  letter` or `/image wide shot, oil painting`. It does not change the scene.
+  `/retry` redoes an auto turn at the same pace. `*actions*` and `[notes]`
+  are highlighted in the output. The scene belongs to the session (`/new`
+  starts without one) and is saved in `.reppu/sessions/<id>-larp.json`.
+
+Content modes never give the model tools; Reppu writes the files itself.
+All modes share project memory (`.reppu/memory.json`): characters, notes
+and facts, all written by you (modes with `memory: false` do not send it).
+
+## Writing a mode
+
+A mode file has these keys (unknown keys are errors, so typos show up):
+
+```yaml
+description: talks like a pirate   # shown in /mode and /help
+temperature: 0.9                   # default 0.7
+effort: "off"                      # off | low | high | xhigh (agent modes: also auto)
+memory: false                      # what withMemory adds: project notes and memory
+agent: false                       # true: the coding agent (see code.reppu.yaml)
+state:                             # saved data, a JSON file
+  file: pirate.json                # default NAME.json
+  scope: session                   # session (next to the transcript) | project (.reppu/)
+  init: {history: []}              # the state before anything was saved
+  previous_file: old.json          # read when file does not exist yet (after a rename)
+settings: {file: log.md}           # your own values, as {{.settings.file}}
+templates:                         # named Go text/templates
+  system: Talk like a pirate.
+routines:                          # named step lists, run with "call: NAME"
+  turn: [...]
+input:                             # what plain (non-slash) input does
+  help: shown in /help
+  steps: [...]
+commands:                          # this mode's slash commands
+  - name: retry
+    args: "[HINT]"                 # the hint in the menu
+    help: replace the last reply
+    count: 1                       # default of .n ("/show 3" sets it)
+    options: [{name: long, help: ...}]   # values offered after the command
+    more: true                     # text follows the option
+    steps: [...]
+```
+
+The built-in commands (`/help`, `/mode`, `/new`, `/effort`, …) cannot be
+replaced, so a broken mode can never lock you out.
+
+**Steps.** Each step does one thing. Every text is a template.
+
+| Step | Does |
+|---|---|
+| `if: COND` `then: [...]` `else: [...]` | COND is true unless it renders as "", `false`, `0` |
+| `set: {name: TEXT, state.x: TEXT}` | set variables or state fields, in order |
+| `append: {to: LIST, value: TEXT or {key: TEXT}}` | add to a list |
+| `pop: LIST` | remove the last item |
+| `truncate: {list: LIST, to: N}` / `{list: LIST, keep_last: N}` | shorten a list |
+| `copy: {from: A, to: B}` / `merge: {from: MAP, to: MAP}` / `clear: PATH` | move, merge, delete values |
+| `fail: TEXT` | stop with an error |
+| `return: true` | stop here |
+| `info: TEXT` / `warn: TEXT` / `print: TEXT` | show a note, a warning, or text |
+| `ask: {...}` | ask the model (below); the reply is in `.reply` |
+| `trim: {list: LIST, reserve: N, notice: TEXT}` | drop the oldest exchanges that do not fit the budget (`.dropped`) |
+| `read: {file: F, into: NAME}` / `write: {file: F, content: TEXT}` | a project file (a missing file reads as "") |
+| `edit_file: F` | open a project file in the editor |
+| `edit_messages: {list: LIST, system: PATH, default_system: TEXT}` | open a conversation in the editor (`.edited`) |
+| `parse_fields: {text, into, fields: {key: [aliases]}, unknown, empty}` | read `key: value \| key: value` |
+| `output: TEXT` | the mode's latest output (session title, echo check) |
+| `save: true` | write the state |
+| `call: ROUTINE` | run a routine |
+| `agent: ACTION` | agent modes: `task`, `context`, `show`, `undo`, `diff`, `compact`, `allow`, `deny`, `sandbox` |
+
+`ask` takes `system` (not sent when empty), `history` (a list of
+`{role, content}`), `messages` (a list of `{role, content}`),
+`append_to_last` (added to the last message of this request only),
+`temperature`, `effort`, and `filter: {drop: COND, hold: BYTES, max: N}`,
+which drops up to N leading paragraphs (`.p`) for which COND is true before
+they are shown. The reply: `.reply.text` (trimmed, without dropped
+paragraphs), `.reply.raw`, `.reply.finish`, `.reply.cancelled`,
+`.reply.dropped`. A failed request stops the command; a cancelled one keeps
+its partial text and the remaining steps run.
+
+**Data.** `.args` (the text after the command, or the input), `.n` and
+`.rest` (a leading number and the text after it), `.attachment` (the
+@file contents, once), `.state`, `.settings`, `.options` (the option names),
+`.mode.name`, `.config.max_output`, `.config.budget`, and every variable
+you `set`. Paths like `state.history` name values in steps.
+
+**Functions**, besides Go's own (`eq`, `len`, `index`, `slice`, `printf`,
+`and`, `or`, `not`, …): `trim`, `trimLeft`, `trimRight`, `trimPrefix`,
+`trimSuffix`, `lower`, `upper`, `hasPrefix`, `hasSuffix`, `hasAnyPrefix`,
+`contains`, `containsAny`, `indexOf`, `lastIndexOf`, `replace`, `split`,
+`fields`, `join`, `repeat`, `before`, `after`, `beforeAny`, `firstWords`,
+`wordCount`, `letterWords`, `tail` (the last N bytes, from a line start),
+`quote`, `match` (a regular expression), `pick` (an option from a word or
+its first 3+ letters), `first`, `last`, `lastN`, `where`, `lastWhere`, `has`,
+`list`, `atoi`, `add`, `sub`, `mul`, `div`, `str`, `tmpl` (render a named
+template, optionally with other data), `hasTemplate`, `withMemory` (a
+system prompt plus the project notes and memory), `rel` (a path for
+messages), `hasCJK`, `mostlyLatin`, `overlap`.
+
+**What stays in Go.** Steps can only read and write files inside the
+project, never `.git`, secret files, backups or `.reppu/`; the state is
+written by Reppu. The coding agent's loop, tools, approvals and sandbox are
+not steps, so no mode file can turn them off. Errors in a file (a broken
+template, an unknown step, a call to a missing routine) are reported when
+it loads.
+
+## Configuration
+
+Sources, later ones win: built-in defaults, `~/.config/reppu/config.json`,
+`<project>/.reppu/config.json`, command-line flags. Unknown keys give a
+warning. Example user config:
+
+```json
+{
+  "default_backend": "extensa",
+  "backends": {
+    "extensa": {"url": "http://127.0.0.1:8087/v1", "model": "qwen4-35b-a3b",
+                "effort": true, "tools": true, "context": 131072,
+                "start_hint": "extensa-serve"},
+    "other":   {"url": "http://127.0.0.1:8080/v1", "model": "auto"}
+  },
+  "budget_tokens": 16000,
+  "max_output_tokens": 16384,
+  "max_steps": 25,
+  "stall_timeout": 600,
+  "think_display": "hide",
+  "approval": {
+    "allow": ["ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "pwd", "echo",
+              "go build", "go vet", "go test", "gofmt", "git status", "git diff", "git log"],
+    "always_ask": ["rm", "git push", "git reset", "git checkout", "sudo", "curl", "wget", "ssh", "dd", "mkfs"],
+    "sandbox": "landlock",
+    "network_in_commands": false
+  },
+  "backups": true,
+  "editor": "vim",
+  "default_mode": "vanilla",
+  "modes_dir": "",
+  "session_titles": true
+}
+```
+
+`editor` opens `/context`, `/memory`, `/config` and `/mode edit` (default `vim`; flags are fine, e.g. `"code --wait"`; empty
+means `$VISUAL`, `$EDITOR`, then `vi`). `default_mode` is the mode Reppu
+starts in. `modes_dir` moves the modes folder (empty: `~/.config/reppu/modes`).
+Temperature and thinking effort belong to each mode file. `budget_tokens`
+is the context size Reppu keeps the prompt under. A project config may not
+set `editor` or `modes_dir`. `/config` opens this file and applies editor,
+budget, output limit and `think_display` (`show` streams
+thinking text, `hide` shows a spinner) at once.
+
+Backend capabilities (`effort`, `tools`) may be `true`, `false` or
+`"probe"` (the default for new backends: detected once and cached in
+`~/.cache/reppu/caps.json`). `"model": "auto"` uses the first model the
+server lists. Without structured tool calls reppu switches to a text-mode
+tool syntax.
+
+Files reppu keeps:
+
+| Path | Content |
+|---|---|
+| `<project>/.reppu/sessions/<id>.jsonl` | full transcript (requests, responses, tool calls and results, usage) |
+| `<project>/.reppu/sessions/<id>-larp.json` | that session's larp scenario and conversation |
+| `<project>/.reppu/images/` | copies of attached images |
+| `<project>/.reppu/memory.json` | shared project memory |
+| `<project>/.reppu/backups/<session>/` | file backups for `/undo` and `/diff` |
+| `~/.config/reppu/modes/*.reppu.yaml` | the modes |
+| `~/.config/reppu/projects/<sha256(root)>.json` | per-project allow/deny rules |
+| `~/.local/state/reppu/history` | input history |
+| `~/.cache/reppu/caps.json` | backend capability cache |
+
+`.reppu/` is added to `.git/info/exclude` automatically.
+
+## Safety model
+
+- **Paths:** every file path is resolved (symlinks included) and must stay
+  inside the project root. Writes to `.git/` (at any depth, so nested repos
+  and vendored clones too), `.reppu/backups/` and secret files (`*.pem`,
+  `*.key`, `id_*`, `.env*`, `credentials*`) need your explicit approval, as do
+  reads of secret files. `edit` and `write` of a secret file ask before the
+  file is read (an edit result shows diff context and similar lines). Common token formats are redacted from everything that reaches the
+  model, the screen or the session log (tool output, command lines, the
+  output tail kept for evicted results). A mode's story `file` is
+  resolved the same way each time they are used: outside the project, through
+  a symlink out of it or onto a protected path they are refused, and a
+  project `.reppu/config.json` may not point them outside the project.
+  `REPPU.md`/`AGENTS.md` are only read when they resolve to a regular,
+  non-secret file inside the project.
+- **Commands:** each `bash` command is split on `;`, `&&`, `||`, `|`, `&`,
+  newlines and `$( )`/backticks/`<( )` (also `$((cmd) )`, which bash runs as
+  a command substitution); every part is checked. Anything in `always_ask`
+  asks even if allowlisted. Redirections (including `>&file`, `&>file`,
+  `&>>file`; only `>&N` and `>&-` count as descriptor duplication), `tee` and
+  `-o` targets ask when they point outside the project or at a protected path
+  inside it. Allowlisted commands ask before reading a secret file: direct
+  arguments (also `--opt=FILE`), globs and symlinks that match one, input
+  redirections, computed arguments of reading programs (`cat $F`,
+  `cat $(…)`, brace lists) and recursive `grep -r`/`rg` over a tree that
+  contains one. Not covered: programs that find files on their own in other
+  ways (for example `git diff` of a tracked `.env`). Syntax the parser cannot
+  model asks instead of guessing: unterminated here-documents and ones with
+  an unquoted delimiter whose body has `$( )`/backticks (bodies are skipped
+  otherwise, so `cat > f <<'EOF'` works; a quoted delimiter keeps the body
+  literal), ANSI-C quoting (`$'…'`), unbalanced quotes, `$((…))`/`((…))` arithmetic on
+  anything but literal numbers, and variable assignments (standalone, or as a
+  prefix other than harmless ones like `CGO_ENABLED=0`, `GOOS`, `LANG`).
+  `find -exec/-delete` asks, and so do `go` flags that run other programs
+  or write elsewhere in any spelling (`-exec`, `--exec=prog`, `-toolexec`,
+  `-vettool`, `-overlay`; `-coverprofile`/`-cpuprofile`/`-trace`/… targets are
+  checked like `-o`). Recursive reads include `grep -d recurse`,
+  `--directories recurse` and `rg -.`/`-u` (also in bundles like `-.i`).
+  The command word is found the way bash finds it: keywords (`if`, `then`,
+  `while`, `do`, `!`, …) and wrappers (`exec`, `command`, `builtin`, `nohup`,
+  `time`, `nice`, `timeout`, `stdbuf`, `env`) are skipped, so the wrapped
+  program is what is checked (`timeout 5 rm x` asks for `rm`; `env` with an
+  unknown option such as `-S` asks). Always asking, even when allowlisted:
+  function definitions (`ls() { …; }`, `function f`), `{ …; }` groups,
+  `case`/`select`/`coproc`/`[[`, `eval`, `source`/`.`, `alias`, `xargs`,
+  `export`/`declare`/`local`/`readonly`, `hash`, `enable`, `shopt`, `trap`
+  with an action, a `for` loop over a variable that is not a lower-case name,
+  and unquoted parentheses after the command word. Everything else not on
+  the allowlist asks:
+  `[y]es [n]o [a]lways [e]dit`. `-p` mode denies what is not allowlisted.
+  Prompts are answered only from a terminal: when stdin is piped, reppu asks
+  on `/dev/tty`, and when there is no terminal every prompt is answered "no"
+  (piped lines are always tasks, never answers). Commands run with
+  `/bin/bash -c`, stdin `/dev/null`, their own process group, a timeout, and
+  an environment without variables that look like secrets. On SIGTERM or
+  SIGHUP reppu stops a running command's process group (SIGTERM, then
+  SIGKILL after 2 s) before it exits.
+- **Sandbox:** on Linux every command runs under Landlock: read and execute
+  for system directories and toolchains, write only to the project (with
+  `TMPDIR=<project>/.reppu/tmp`), the Go build cache and a few devices, and
+  no TCP connect or bind (Landlock ABI 4 or newer). If Landlock is missing
+  reppu says so and relies on approvals only. `/sandbox off` applies to the
+  very next `bash` call only, whatever its outcome (a denied call uses it
+  up), and `/new` clears it. Without the sandbox (Landlock missing, not
+  configured, or `/sandbox off`), commands that run project code ask even
+  when allowlisted: `go test`, `go run`, `go generate`, `make`, `cargo`,
+  `npm`, interpreters (`python`, `node`, `sh`, …) and any program run by path
+  (`./script`).
+- **Git guard:** the sandbox lets commands write the whole project, `.git`
+  included (Landlock cannot make a subdirectory read-only below a writable
+  one), so model-written test code run by an allowlisted `go test` could
+  plant a hook or a config entry (`core.fsmonitor`, `core.hooksPath`,
+  `diff.external`, a filter driver) that git later runs outside the sandbox.
+  Before each `bash` command reppu records `.git/config`,
+  `config.worktree`, `info/attributes`, every entry of `hooks/` (content and
+  mode) and `.git` pointer files, for the project repository, its
+  `modules/`/`worktrees/`, and nested repositories (a walk of at most 20000
+  entries, skipping `.reppu` and `node_modules`). Afterwards any change is
+  undone (added hooks deleted, content and mode restored, symlinks put back)
+  and reported in the tool result and as a warning. A new nested repository
+  keeps its objects but loses its config and hooks. Exception: when you
+  approved a command that runs `git` itself (`git init`, `git config`,
+  `git remote add`), changes are reported but kept. Files over 1 MiB are
+  detected but cannot be restored.
+- **State files:** reppu's own files in `.reppu/` (memory, story
+  state, backups and their index, session logs, the `/memory` and `/context`
+  buffers, `tmp/`) are never written through a symlink: every directory
+  from the project root down must be a real directory, files are replaced
+  by temp file and rename or opened with a no-symlink check, and the editor
+  buffers are new randomly named files. A `.reppu` that is a symlink is refused.
+  `/undo` refuses an index entry that points outside the project.
+- **Terminal output:** commands, file names and reasons shown in prompts and
+  status lines render control characters visibly (`ESC` as `␛`, `CR` as `␍`,
+  C1 controls and bidi overrides as `<U+XXXX>`), so an escape sequence or
+  carriage return cannot hide what runs. Model text (answers, thinking) is
+  printed with ESC and other control characters removed (newline and tab
+  kept). Keys typed before an approval question appears are discarded
+  (`TCIFLUSH`), so type-ahead cannot answer it.
+- **Project config cannot loosen safety:** `.reppu/config.json` may not add
+  to `allow`, remove from `always_ask`, disable the sandbox, enable network,
+  disable backups, add/redirect backends, or set the editor or modes folder.
+- **Network:** reppu itself only dials the host:port of configured backends
+  and, to find running servers, ports on this machine that you (or a known AI
+  server) listen on: one `GET /v1/models` each, at an interactive start, for
+  `/backend` and for an unknown `--backend` name (enforced in its HTTP dialer, no proxies). No telemetry, no update checks.
+- **Undo:** every write and edit is backed up first; `/undo` restores and
+  `/diff` shows the session's changes.
+
+## Context engine
+
+The prompt is one stable system message (instructions, tool text in text
+mode, project memory from `REPPU.md`/`AGENTS.md` and `memory.json`, a
+generated project map, the conversation summary) followed by recent turns.
+The system block only changes when its content truly changes, so the
+server's prefix cache can reuse it. Old tool outputs become one-line stubs in
+batches when the prompt passes 85% of the budget (or every 10 steps), and
+older turns are summarized when that is not enough. Old thinking text is
+never sent back. Token counts are estimated at bytes/3.6 and calibrated
+against the server's reported `prompt_tokens`.

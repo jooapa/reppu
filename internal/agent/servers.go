@@ -90,6 +90,10 @@ func (app *App) readPlain(prompt string) (string, error) {
 // backendCommand is /backend: list the running servers, or switch.
 func (app *App) backendCommand(c context.Context, arg string) error {
 	ui := app.UI
+	if arg == "" && app.Screen != nil {
+		app.serverPicker(c)
+		return nil
+	}
 	if arg == "" {
 		app.servers = AddRunning(c, app.Cfg)
 		if len(app.servers) == 0 {

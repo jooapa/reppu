@@ -110,8 +110,9 @@ The status bar shows the mode, then what is happening:
 - after a reply: how long it took, how many tokens, tokens per second, the
   time it finished and the model.
 
-On the right are the session's title and totals (and, in agent modes, the
-context size).
+A bar at the top shows the session: its title on the left, and the
+effort, the session's totals (and, in agent modes, the context size) on the
+right.
 
 The input box wraps long text at word boundaries and grows with it. While
 the model works you can keep typing; Enter queues the message, which is

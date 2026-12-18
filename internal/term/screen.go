@@ -71,7 +71,8 @@ type Status struct {
 	Mode      string
 	ModeColor string // the mode's color spec
 	Model     string // "" = not connected
-	Right     string // session totals and the like
+	Title     string // the session's title, left in the top bar
+	Right     string // effort, session totals and the like, right in the top bar
 }
 
 type tline struct {
@@ -939,11 +940,11 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 			live = append(live, "\x1b[2m  │ "+cut(Visible(l, false), W-5)+"\x1b[0m")
 		}
 	}
-	viewH := H - len(box) - len(menu) - 1 - len(live)
+	viewH := H - 1 - len(box) - len(menu) - 1 - len(live)
 	if viewH < 1 {
 		menu = nil
 		live = nil
-		viewH = max(0, H-len(box)-1)
+		viewH = max(0, H-1-len(box)-1)
 	}
 	s.viewH = viewH
 	// Conversation rows.
@@ -962,6 +963,7 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 	}
 	view := all[s.top:min(len(all), s.top+viewH)]
 	rows = make([]string, 0, H)
+	rows = append(rows, s.topBar(W))
 	rows = append(rows, view...)
 	for len(rows) < viewH {
 		rows = append(rows, "")
@@ -1021,13 +1023,31 @@ func (s *Screen) statusLine(W int) string {
 	if s.st.Mode != "" {
 		mode = "\x1b[1;30;" + bg + "m " + s.st.Mode + " \x1b[0m "
 	}
-	left := mode + cut(act, W-DisplayWidth(stripANSI(mode))-1)
-	right := s.st.Right
-	gap := W - 1 - DisplayWidth(stripANSI(left)) - DisplayWidth(right)
-	if right == "" || gap < 2 {
-		return left
+	return mode + cut(act, W-DisplayWidth(stripANSI(mode))-1)
+}
+
+// topBar shows the session: its title on the left, effort and totals on
+// the right.
+func (s *Screen) topBar(W int) string {
+	const bar = "\x1b[48;5;236;38;5;250m"
+	title := s.st.Title
+	if title == "" {
+		title = "new session"
 	}
-	return left + strings.Repeat(" ", gap) + "\x1b[2m" + right + "\x1b[0m"
+	left := " \x1b[1mReppu\x1b[22m · " + title
+	right := s.st.Right
+	if right != "" {
+		right += " "
+	}
+	lw := DisplayWidth(stripANSI(left))
+	if lw+DisplayWidth(right)+2 > W {
+		right = cut(right, max(0, W-lw-2))
+	}
+	if lw > W {
+		left, lw = cut(" Reppu · "+title, W), W
+	}
+	gap := max(0, W-lw-DisplayWidth(right))
+	return bar + left + strings.Repeat(" ", gap) + right + "\x1b[0m"
 }
 
 // cut shortens s to w columns with an ellipsis.

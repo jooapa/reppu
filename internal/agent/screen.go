@@ -33,9 +33,6 @@ func (app *App) pushStatus() {
 		}
 	}
 	var right []string
-	if app.title != "" {
-		right = append(right, clipRunes(app.title, 30))
-	}
 	if app.Client != nil && app.Agent.SendEffort {
 		if e := app.effortLabel(); e != "" {
 			right = append(right, "effort "+e)
@@ -47,7 +44,7 @@ func (app *App) pushStatus() {
 	if t := app.Agent.Totals; t.Requests > 0 {
 		right = append(right, fmt.Sprintf("session %d req · %s in · %s out", t.Requests, fmtK(t.PromptTokens), fmtK(t.CompletionTokens)))
 	}
-	app.Screen.SetStatus(term.Status{Mode: m.Name, ModeColor: m.Color, Model: model, Right: strings.Join(right, " · ")})
+	app.Screen.SetStatus(term.Status{Mode: m.Name, ModeColor: m.Color, Model: model, Title: clipRunes(app.title, 60), Right: strings.Join(right, " · ")})
 }
 
 // autoConnect connects at the start without asking: to --backend, else to

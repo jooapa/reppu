@@ -29,6 +29,27 @@ func AddRunning(c context.Context, cfg *config.Config) []discover.Server {
 	return list
 }
 
+// serverDesc describes a running server in one line.
+func serverDesc(s discover.Server, current string) string {
+	parts := []string{s.Kind}
+	if s.Loading {
+		parts = append(parts, "still loading its model")
+	} else {
+		parts = append(parts, clipRunes(filepath.Base(s.Model), 50))
+		if s.Context > 0 {
+			parts = append(parts, fmt.Sprintf("%dK context", s.Context/1024))
+		}
+		if s.Vision == llm.VisionYes {
+			parts = append(parts, "images")
+		}
+	}
+	d := strings.Join(parts, " · ")
+	if s.Name == current {
+		d += "  (current)"
+	}
+	return d
+}
+
 // serverLines renders the numbered server list.
 func serverLines(list []discover.Server, current string) []string {
 	w := 0
@@ -37,23 +58,7 @@ func serverLines(list []discover.Server, current string) []string {
 	}
 	var out []string
 	for i, s := range list {
-		parts := []string{s.Kind}
-		if s.Loading {
-			parts = append(parts, "still loading its model")
-		} else {
-			parts = append(parts, clipRunes(filepath.Base(s.Model), 50))
-			if s.Context > 0 {
-				parts = append(parts, fmt.Sprintf("%dK context", s.Context/1024))
-			}
-			if s.Vision == llm.VisionYes {
-				parts = append(parts, "images")
-			}
-		}
-		line := fmt.Sprintf("  %d  %-*s  %s", i+1, w, s.Name, strings.Join(parts, " · "))
-		if s.Name == current {
-			line += "  (current)"
-		}
-		out = append(out, line)
+		out = append(out, fmt.Sprintf("  %d  %-*s  %s", i+1, w, s.Name, serverDesc(s, current)))
 	}
 	return out
 }

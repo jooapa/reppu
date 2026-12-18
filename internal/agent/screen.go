@@ -121,6 +121,24 @@ func (app *App) serverPicker(c context.Context) {
 	if app.Client != nil {
 		cur = app.BackendName
 	}
+	if app.Screen != nil {
+		items := make([]term.Completion, len(app.servers))
+		sel := 0
+		for i, s := range app.servers {
+			items[i] = term.Completion{Text: s.Name, Desc: serverDesc(s, cur)}
+			if s.Name == cur {
+				sel = i
+			}
+		}
+		n := app.Screen.Choose("server:", items, sel)
+		if n < 0 || app.servers[n].Name == cur {
+			return
+		}
+		if err := app.backendCommand(c, app.servers[n].Name); err != nil {
+			app.UI.Error(err.Error())
+		}
+		return
+	}
 	app.UI.Info("running servers:")
 	for _, l := range serverLines(app.servers, cur) {
 		app.UI.Out.Println(l)

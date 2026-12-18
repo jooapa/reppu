@@ -122,7 +122,7 @@ sent when the reply ends.
 | Enter | send |
 | Alt+Enter, Shift+Enter, Ctrl+J, or `\` at the end | new line |
 | Tab / Shift+Tab | next / previous mode (Tab completes when a menu is open) |
-| Ctrl+B | pick a running server |
+| Ctrl+B | pick a running server from a menu (arrows, Enter, Esc) |
 | PgUp / PgDn, mouse wheel | scroll the conversation |
 | Esc or Ctrl+C | stop the current answer or command |
 | Ctrl+C | clear the input box; on an empty box press it twice to exit |

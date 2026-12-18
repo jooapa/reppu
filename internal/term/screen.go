@@ -86,11 +86,13 @@ type readResult struct {
 }
 
 type question struct {
-	prompt string
-	key    bool // a single key, not a line
-	ed     Editor
-	ch     chan readResult
-	line   int // conversation line of a key question
+	prompt  string
+	choices []Completion // a list to pick from (Choose)
+	sel     int
+	key     bool // a single key, not a line
+	ed      Editor
+	ch      chan readResult
+	line    int // conversation line of a key question
 }
 
 // KeyAction is returned by ReadInput for a shortcut: "mode-next",
@@ -460,6 +462,26 @@ func (s *Screen) ReadLine(prompt, initial string) (string, error) {
 	return r.text, r.err
 }
 
+// Choose shows items as a menu under the input box: arrows move, Enter
+// picks, a digit picks that entry, Esc or Ctrl+C cancels (-1).
+func (s *Screen) Choose(prompt string, items []Completion, sel int) int {
+	if len(items) == 0 {
+		return -1
+	}
+	q := &question{prompt: Visible(strings.TrimSpace(prompt), false), choices: items, sel: max(0, min(sel, len(items)-1)), ch: make(chan readResult, 1)}
+	s.mu.Lock()
+	s.q = q
+	s.mu.Unlock()
+	s.dirty()
+	r := <-q.ch
+	if r.err != nil {
+		return -1
+	}
+	n := -1
+	fmt.Sscanf(r.text, "%d", &n)
+	return n
+}
+
 // ReadKey asks a single-key question; the question is shown in the
 // conversation. Keys typed before it appeared are discarded. Ctrl+C or
 // Esc returns 0, Enter '\n'.
@@ -540,6 +562,8 @@ func (s *Screen) handle(k Key) {
 	case s.scrollKey(k):
 	case s.q != nil && s.q.key:
 		s.answerKey(k)
+	case s.q != nil && s.q.choices != nil:
+		s.chooseKey(k)
 	case s.q != nil:
 		after = s.lineKey(k)
 	default:
@@ -599,6 +623,31 @@ func (s *Screen) answerKey(k Key) {
 	}
 	s.write("\n")
 	q.ch <- readResult{text: ans}
+}
+
+func (s *Screen) chooseKey(k Key) {
+	q := s.q
+	pick := -1
+	switch k.Kind {
+	case KeyUp:
+		q.sel = (q.sel - 1 + len(q.choices)) % len(q.choices)
+	case KeyDown, KeyTab:
+		q.sel = (q.sel + 1) % len(q.choices)
+	case KeyEnter:
+		pick = q.sel
+	case KeyEsc, KeyCtrlC, KeyCtrlD:
+		s.q = nil
+		q.ch <- readResult{err: ErrInterrupt}
+	case KeyRune:
+		if k.R >= '1' && k.R <= '9' && int(k.R-'1') < len(q.choices) {
+			pick = int(k.R - '1')
+		}
+	}
+	if pick >= 0 {
+		s.q = nil
+		s.write("\x1b[2m" + q.prompt + "\x1b[0m " + Visible(q.choices[pick].Text, false) + "\n")
+		q.ch <- readResult{text: fmt.Sprint(pick)}
+	}
 }
 
 func (s *Screen) lineKey(k Key) func() {
@@ -824,6 +873,8 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 	switch {
 	case s.q != nil && s.q.key:
 		boxRows = []string{"\x1b[2mwaiting for your answer above · Esc cancels\x1b[0m"}
+	case s.q != nil && s.q.choices != nil:
+		boxRows = []string{"\x1b[1m" + cut(s.q.prompt, inner/2) + "\x1b[0m " + cut(s.q.choices[s.q.sel].Text, inner/2-1)}
 	default:
 		e, prompt := &s.ed, "› "
 		if s.q != nil {
@@ -873,9 +924,13 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 	box = append(box, border+"╰"+strings.Repeat("─", W-2)+"╯\x1b[0m")
 	// Menu and status.
 	var menu []string
-	if s.q == nil {
+	switch {
+	case s.q == nil:
 		m, sel := s.ed.Menu()
 		menu = menuLines(m, sel, W)
+	case s.q.choices != nil:
+		menu = menuLines(s.q.choices, s.q.sel, W)
+		menu = append(menu, "\x1b[2m  ↑↓ select · Enter choose · 1-9 pick · Esc cancel\x1b[0m")
 	}
 	status := s.statusLine(W)
 	var live []string

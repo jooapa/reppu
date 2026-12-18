@@ -2,9 +2,11 @@ package safety
 
 import (
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -326,9 +328,16 @@ func TestLandlockSandbox(t *testing.T) {
 	}
 	// TCP connections fail (ABI >= 4).
 	if LandlockABI() >= 4 {
-		cmd := "exec 3<>/dev/tcp/127.0.0.1/8087 && echo CONNECTED"
+		// A listener of our own, so the connect would succeed unsandboxed.
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+		cmd := "exec 3<>/dev/tcp/127.0.0.1/" + port + " && echo CONNECTED"
 		if _, err := exec.LookPath("curl"); err == nil {
-			cmd = "curl -s -m 3 http://127.0.0.1:8087/health && echo CONNECTED"
+			cmd = "curl -s -m 3 http://127.0.0.1:" + port + "/health && echo CONNECTED"
 		}
 		out, err := runSandboxed(t, root, cmd)
 		if err == nil || strings.Contains(out, "CONNECTED") {

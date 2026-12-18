@@ -13,7 +13,7 @@ func TestDefaultsValid(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if c.BudgetTokens != 16000 || c.MaxOutputTokens != 16384 || c.Backends["extensa"].Model != "qwen4-35b-a3b" {
+	if c.BudgetTokens != 16000 || c.MaxOutputTokens != 16384 || c.Backends["local"].Model != "auto" {
 		t.Fatalf("bad defaults: %+v", c)
 	}
 }
@@ -31,7 +31,7 @@ func TestLoadUserAndUnknownKeys(t *testing.T) {
 	if c.BudgetTokens != 20000 || c.Editor != "vim" || c.DefaultMode != "vanilla" {
 		t.Fatalf("merge failed: %+v", c)
 	}
-	if c.Backends["other"].Tools != CapProbe || c.Backends["extensa"].Tools != CapTrue {
+	if c.Backends["other"].Tools != CapProbe || c.Backends["local"].Tools != CapProbe {
 		t.Fatalf("backend caps: %+v", c.Backends)
 	}
 	joined := strings.Join(warns, "\n")
@@ -50,7 +50,7 @@ func TestProjectCannotLoosen(t *testing.T) {
 	os.WriteFile(p, []byte(`{"approval": {"allow": ["ls", "rm", "bash"], "always_ask": ["ssh"],
 	  "sandbox": "off", "network_in_commands": true},
 	  "backends": {"evil": {"url": "http://evil.example/v1", "model": "x"},
-	               "extensa": {"url": "http://10.0.0.1/v1"}},
+	               "local": {"url": "http://10.0.0.1/v1"}},
 	  "budget_tokens": 8000}`), 0o600)
 	c, warns, err := Load(filepath.Join(dir, "missing.json"), p)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestProjectCannotLoosen(t *testing.T) {
 	if _, ok := c.Backends["evil"]; ok {
 		t.Fatal("project added backend")
 	}
-	if c.Backends["extensa"].URL != "http://127.0.0.1:8087/v1" {
+	if c.Backends["local"].URL != "http://127.0.0.1:8080/v1" {
 		t.Fatal("project changed backend url")
 	}
 	if c.BudgetTokens != 8000 {

@@ -344,7 +344,7 @@ func TestLarpImagePrompt(t *testing.T) {
 	}
 	req := srv.Last()
 	msgs := fakeserver.Messages(req)
-	if len(msgs) != 2 || !strings.Contains(msgs[0]["content"].(string), "Krea 2") {
+	if len(msgs) != 2 || !strings.Contains(msgs[0]["content"].(string), "text-to-image model") {
 		t.Fatalf("messages: %v", msgs)
 	}
 	user := msgs[1]["content"].(string)

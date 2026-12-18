@@ -48,7 +48,7 @@ var ErrStalled = errors.New("no data from server within the stall timeout")
 // Client talks to one OpenAI-compatible backend.
 type Client struct {
 	Name         string
-	BaseURL      string // e.g. http://127.0.0.1:8087/v1
+	BaseURL      string // e.g. http://127.0.0.1:8080/v1
 	Model        string
 	StartHint    string
 	StallTimeout time.Duration

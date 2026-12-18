@@ -107,13 +107,10 @@ type Config struct {
 // Default returns the built-in default configuration.
 func Default() *Config {
 	return &Config{
-		DefaultBackend: "extensa",
+		DefaultBackend: "local",
 		Backends: map[string]Backend{
-			"extensa": {
-				URL: "http://127.0.0.1:8087/v1", Model: "qwen4-35b-a3b",
-				Effort: CapTrue, Tools: CapTrue, Context: 131072,
-				StartHint: "extensa-serve",
-			},
+			// llama-server's default address; any OpenAI-compatible server works.
+			"local": {URL: "http://127.0.0.1:8080/v1", Model: "auto", Effort: CapProbe, Tools: CapProbe},
 		},
 		BudgetTokens:    16000,
 		MaxOutputTokens: 16384,

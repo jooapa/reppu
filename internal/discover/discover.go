@@ -24,7 +24,7 @@ import (
 // Server is one running server.
 type Server struct {
 	Name    string // backend name
-	Kind    string // llama-server, KoboldCpp, Extensa, …
+	Kind    string // llama-server, KoboldCpp, Ollama, …
 	Model   string
 	Context int // 0: not reported
 	Vision  llm.Vision
@@ -35,8 +35,8 @@ type Server struct {
 }
 
 // knownPorts are the usual ports of local AI servers: llama-server (new and
-// old default), KoboldCpp, Extensa, Ollama, LM Studio, vLLM, TabbyAPI.
-var knownPorts = []int{9931, 8080, 5001, 8087, 11434, 1234, 8000, 5000}
+// old default), KoboldCpp, Ollama, LM Studio, vLLM, TabbyAPI.
+var knownPorts = []int{9931, 8080, 5001, 11434, 1234, 8000, 5000}
 
 const probeTimeout = 2 * time.Second
 
@@ -119,7 +119,7 @@ func probe(ctx context.Context, s *Server) bool {
 		if err != nil {
 			return false
 		}
-		short := map[string]string{"llama-server": "llama", "KoboldCpp": "kobold", "Extensa": "extensa", "Ollama": "ollama"}[s.Kind]
+		short := map[string]string{"llama-server": "llama", "KoboldCpp": "kobold", "Ollama": "ollama"}[s.Kind]
 		if short == "" {
 			short = "server"
 		}
@@ -134,8 +134,6 @@ func kind(ownedBy string) string {
 		return "llama-server"
 	case "koboldcpp":
 		return "KoboldCpp"
-	case "extensa":
-		return "Extensa"
 	case "library":
 		return "Ollama"
 	case "vllm":

@@ -43,7 +43,7 @@ type StreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
-// Request is a chat completion request. Only fields Extensa reads are present.
+// Request is a chat completion request. Only the fields Reppu uses are present.
 type Request struct {
 	Model           string         `json:"model"`
 	Messages        []Message      `json:"messages"`

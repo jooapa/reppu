@@ -1,5 +1,6 @@
-// Package live holds opt-in tests against a running Extensa server.
-// Run with: REPPU_LIVE=1 go test ./live/... (optionally REPPU_LIVE_URL).
+// Package live holds opt-in tests against a running OpenAI-compatible
+// server with tool calls. Run with: REPPU_LIVE=1 go test ./live/...
+// (REPPU_LIVE_URL sets the server, default http://127.0.0.1:8080/v1).
 package live
 
 import (
@@ -29,13 +30,13 @@ func liveURL() string {
 	if u := os.Getenv("REPPU_LIVE_URL"); u != "" {
 		return u
 	}
-	return "http://127.0.0.1:8087/v1"
+	return "http://127.0.0.1:8080/v1"
 }
 
 func skipUnlessLive(t *testing.T) {
 	t.Helper()
 	if os.Getenv("REPPU_LIVE") != "1" {
-		t.Skip("set REPPU_LIVE=1 to run live tests against Extensa")
+		t.Skip("set REPPU_LIVE=1 to run live tests against a running server")
 	}
 }
 
@@ -53,12 +54,12 @@ func newLive(t *testing.T, tools bool, stdin string) *live {
 	cfg := config.Default()
 	cfg.DefaultMode = "code"
 	cfg.SessionTitles = false
-	b := cfg.Backends["extensa"]
-	b.URL = liveURL()
+	b := cfg.Backends["local"]
+	b.URL, b.Effort, b.Tools = liveURL(), config.CapTrue, config.CapTrue
 	if !tools {
 		b.Tools = config.CapFalse
 	}
-	cfg.Backends["extensa"] = b
+	cfg.Backends["local"] = b
 	cfg.MaxOutputTokens = 3000
 	cfg.MaxSteps = 12
 	out, _ := os.CreateTemp(base, "out")
@@ -81,7 +82,7 @@ func newLive(t *testing.T, tools bool, stdin string) *live {
 	})
 	c, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	if err := app.Connect(c, "extensa"); err != nil {
+	if err := app.Connect(c, "local"); err != nil {
 		t.Fatal(err)
 	}
 	return &live{app: app, root: app.Root, out: out}
@@ -115,7 +116,7 @@ func goBuild(t *testing.T, dir string) string {
 // 1. Probe capabilities.
 func TestLiveProbe(t *testing.T) {
 	skipUnlessLive(t)
-	c := llm.NewClient("extensa", liveURL(), "auto", "extensa-serve", 10*time.Minute, []string{mustHostPort(t)})
+	c := llm.NewClient("live", liveURL(), "auto", "", 10*time.Minute, []string{mustHostPort(t)})
 	c.SendEffort = true
 	ctx := context.Background()
 	model, _, err := c.ResolveModel(ctx)

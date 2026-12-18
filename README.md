@@ -1,27 +1,41 @@
 # Reppu Harness
 
-A non-bloated harness for local AI, in the terminal. Out of the box Reppu
-adds nothing: **vanilla** mode sends only your messages, and `/context`
-opens the whole context in your editor so you can write the system prompt
-or change any message yourself. Everything else (the coding agent, chat,
-story, larp) is a mode defined in a YAML file you can read,
-change or copy; those modes are not part of Reppu and are kept
-separately. One small binary (about 9.5 MB, about 10 MB RSS at idle);
-its only dependency is `gopkg.in/yaml.v3`.
+A non-bloated harness for local AI, in the terminal. It talks to any
+OpenAI-compatible server running on your machine (llama-server, KoboldCpp,
+Ollama, LM Studio, vLLM, …).
 
-The original specification is in [reppu.md](reppu.md).
+Out of the box Reppu adds nothing: **vanilla** mode sends only your
+messages, and `/context` opens the whole context in your editor so you can
+write the system prompt or change any message yourself. Anything more (a
+coding agent, a chat assistant, a story writer, a roleplay partner) is a
+**mode**: one YAML file you write or copy in, holding its prompts and what
+each of its commands does. See [Modes](#modes).
 
-## Install
+One small binary (about 9.5 MB, about 10 MB RSS at idle); its only
+dependency is `gopkg.in/yaml.v3`.
 
-```
-cd ~/reppu
-go build -trimpath -ldflags="-s -w" -o ~/.local/bin/reppu .
-```
+## Quick start
 
-Needs Go 1.26. Tests: `go test ./...`; tests of the chat, code, larp and
-story modes read them from `~/reppu-modes` (or `REPPU_MODES_DIR`) and are
-skipped without them.
-Live tests against a running server: `REPPU_LIVE=1 go test ./live/...`.
+1. Start a local AI server. For example, with
+   [llama.cpp](https://github.com/ggml-org/llama.cpp):
+   `llama-server -m model.gguf` (it listens on `http://127.0.0.1:8080`).
+2. Build and install Reppu (needs Go 1.26):
+
+   ```
+   go build -trimpath -ldflags="-s -w" -o ~/.local/bin/reppu .
+   ```
+
+   Make sure `~/.local/bin` is on your `PATH`.
+3. Run `reppu` in any folder and pick the server from the list. Type a
+   message, or `/` to see the commands.
+
+Reppu finds servers on this machine by itself; to give one a name or add a
+server elsewhere, see [Configuration](#configuration).
+
+**Tests:** `go test ./...`. Tests that need example chat, code, larp and
+story mode files run when `REPPU_MODES_DIR` points to a folder with them,
+and are skipped otherwise. Live tests against a running server:
+`REPPU_LIVE=1 go test ./live/...` (`REPPU_LIVE_URL` sets the server).
 
 ## Usage
 
@@ -32,7 +46,7 @@ reppu -p "task"             run one task non-interactively and exit
 reppu -C DIR                use DIR as the project root
 reppu --backend NAME        use this backend or running server, without asking
 reppu --effort low          off | low | high | xhigh for this run
-reppu --mode story          start in this mode (default: config default_mode, vanilla)
+reppu --mode NAME           start in this mode (default: config default_mode, vanilla)
 reppu --resume              resume the last session of this project
 ```
 
@@ -89,8 +103,8 @@ to use:
 
 ```
 running servers:
-  1  extensa     Extensa · qwen4-35b-a3b · 128K context
-  2  llama-8080  llama-server · gemma4-26b-a4b · 32K context · images
+  1  local        llama-server · my-model.gguf · 32K context · images
+  2  ollama-11434 Ollama · llama3.2 · 128K context
 server number (r = search again, q = quit):
 ```
 
@@ -105,13 +119,12 @@ budget, Reppu lowers the prompt budget to three quarters of it.
 While a command runs, its last 5 output lines are shown live under the spinner
 with the elapsed time; the full output is kept for `/show`.
 
-**Sessions.** A session is everything from one sitting: the code agent's
-context, every chat mode's history (vanilla, chat and your own modes, with
-any `/context` edits), the larp scene, each mode's `/effort` and the
-mode you were in. Switch
+**Sessions.** A session is everything from one sitting: every mode's
+saved state (like vanilla's history, with any `/context` edits), an agent
+mode's context, each mode's `/effort` and the mode you were in. Switch
 modes freely: each keeps its own context, and all of it is saved as you go.
 A session counts once something was done in it (a message, a model
-request, or a command that saved something, like `/scenario`); one left
+request, or a command that saved something); one left
 empty is deleted when you leave it and never shows up in `/resume`.
 `/new` starts a blank session; `/resume` lists recent sessions (newest
 first, with their mode, message count and first message) and `/resume N`
@@ -120,10 +133,10 @@ session the model names it in a few words (shown in the status line and in
 `/resume`); `/session title TEXT` renames it, and `"session_titles": false` in the
 config turns naming off. The naming request repeats the one just answered
 with the question added at the end, so a server with a prompt cache only
-reads the new tokens and the conversation stays cached. Project files (like `story.md`)
+reads the new tokens and the conversation stays cached. Project files
 and project memory are shared by all sessions.
 
-`--resume` restores the newest session (with something done in it) at start: the code-mode context, each chat mode's history and the last mode
+`--resume` restores the newest session (with something done in it) at start: every mode's context and the last mode
 (unless `--mode` is given). A turn that ends early (Ctrl+C, or a stop for a
 repeated tool call) records "not run" results for the tool calls it skipped,
 and restored or text-mode history is repaired before it goes to a backend
@@ -153,26 +166,26 @@ everywhere.
 | `/new` | new blank session (memory and project files are kept) |
 | `/resume [N]` | list recent sessions, or resume one with all its contexts |
 | `/session` | this session's title and totals (every request: modes, code turns, titles) |
-| `/session title TEXT`, `/session del N` | rename this session; delete a saved one (asks; transcript, larp scene, undo backups) |
+| `/session title TEXT`, `/session del N` | rename this session; delete a saved one (asks; transcript, saved mode state, undo backups) |
 | `/memory` | characters, facts and notes in the editor; what you save replaces them |
 | `/remember TEXT` | add one fact to memory |
-| `/effort off\|low\|high\|xhigh\|auto` | thinking effort, per mode and saved with the session (auto: code modes) |
+| `/effort off\|low\|high\|xhigh\|auto` | thinking effort, per mode and saved with the session (auto: agent modes) |
 | `/config` | settings in the editor; editor, budget, output limit and think_display apply at once |
 | `/backend [NAME\|N]` | list the running servers, or switch and re-detect capabilities |
 
-**The shared verbs.** Most modes have these, with one meaning each:
+**The shared verbs.** When a mode has one of these, it means the same
+thing everywhere:
 
-| Verb | Meaning | vanilla, chat | code | story | larp |
-|---|---|---|---|---|---|
-| `/context` | see or edit what the model works from | edit the messages | token breakdown | open story.md | edit the conversation |
-| `/show [N]` | print recent output | | tool output | passages | exchanges |
-| `/undo` | take back the last change | last exchange | last file change | last passage or `/rewrite` | last exchange |
-| `/retry [HINT]` | redo the last reply; the hint is sent once | last reply | | last passage | last reply |
-| `/rewrite [INSTRUCTION]` | rewrite the whole thing at once | | | whole story | |
+| Verb | Meaning |
+|---|---|
+| `/context` | see or edit what the model works from (in vanilla: the messages) |
+| `/show [N]` | print recent output |
+| `/undo` | take back the last change (in vanilla: the last exchange) |
+| `/retry [HINT]` | redo the last reply; the hint is sent once |
+| `/rewrite [INSTRUCTION]` | rewrite the whole thing at once |
 
-**Mode-only commands:**
-- code: `/diff`, `/compact`, `/allow [PATTERN]`, `/deny PATTERN`, `/sandbox off`
-- larp: `/scenario`, `/auto`, `/image`, `/restart`
+**Mode commands.** Every other command comes from the mode file, so each
+mode can add its own.
 
 `/help` lists the current mode's commands, and so does the `/` menu.
 
@@ -180,15 +193,11 @@ everywhere.
 
 Modes are files: `~/.config/reppu/modes/NAME.reppu.yaml` is mode `NAME`.
 The first run writes the built-in mode (vanilla) there; after that the
-folder is yours. To add other modes, copy their files in, for example:
+folder is yours. To add a mode, put its file in that folder (or create one
+with `/mode edit NAME`), and `/mode NAME` switches to it.
 
-```
-cp ~/reppu-modes/*.reppu.yaml ~/.config/reppu/modes/
-```
- When Reppu updates its built-in modes, it replaces only files you
-never edited (byte-identical to an earlier built-in) and says so, and
-deletes unedited copies of built-in modes that were removed (dialogue);
-edited and deleted files are left alone. Files you change outside Reppu
+When Reppu updates vanilla, it replaces the file only if you never edited
+it, and says so; edited and deleted files are left alone. Files you change outside Reppu
 are read again before your next input. `/mode edit [NAME]` opens a mode file in
 the editor (a new name creates a new mode from a template; a file that
 does not load can be edited again or reverted). A broken file is skipped
@@ -196,49 +205,25 @@ with a warning; vanilla is always there.
 
 A mode file is the whole mode: its prompts **and** what each command does,
 written as steps. Reppu's Go code is only the step runner (plus the coding
-agent and its safety rules), so mode files are complete,
-working examples: copy one and change anything. See [Writing a mode](#writing-a-mode).
+agent and its safety rules), so `vanilla.reppu.yaml` is a complete,
+working example: copy it and change anything. See [Writing a mode](#writing-a-mode).
 
-The modes (vanilla is built in; the others are kept separately):
+**vanilla** (built in, the default): nothing added. No system prompt, no
+tools, no memory. `/context` opens the context (`=== system ===`,
+`=== user ===`, `=== assistant ===` parts) in the editor; what you save is
+sent from the next message on. Write a system part to give it one.
 
-- **vanilla** (default): nothing added. No system prompt, no tools, no
-  memory. `/context` opens the context (`=== system ===`, `=== user ===`,
-  `=== assistant ===` parts) in the editor; what you save is sent from the
-  next message on. Write a system part to give it one.
+Some ideas for modes of your own:
+
 - **chat**: plain questions and answers with a short system prompt and
   project memory.
-- **code**: the agent with four tools: `read`, `write`, `edit`, `bash`.
-  Its `effort: auto` picks low for short, simple edits and high for the
-  rest.
-- **story**: each input says what happens next; the model's passage is
-  appended to `story.md`. `/retry [HINT]` writes the last passage again;
-  `/rewrite [INSTRUCTION]` sends the whole story and replaces `story.md`
-  with one coherent rewrite (for example `/rewrite fix the contradictions,
-  keep the ending`); it refuses stories too long for one reply, never saves
-  a reply cut off by the output limit, and `/undo` brings the previous
-  version back. `settings.tail_chars` (6000) is how much of the story end
-  each request carries, `settings.file` the story file.
-- **larp**: you play one character and the model plays another. Set the
-  scene with `/scenario me: Kai, a rookie pilot | char: Mira, a smuggler
-  captain | context: the docks at night, Kai is late` (each field can also be
-  changed alone, e.g. `/scenario context: a storm hits`; `/scenario clear`
-  removes the scene). Then type your character's lines; text in
-  (parentheses) is an out-of-character direction. `/restart` starts the
-  scene over with the same scenario. `/auto [short|medium|long] WHAT
-  HAPPENS` hands the AI the pen for one turn: it writes both characters,
-  yours included, following your direction and what it implies. `short`
-  (the default) keeps the normal pace; `medium` adds detail; `long` slows
-  right down with pauses, surroundings, inner thoughts and filler. The
-  paces are templates in the mode file (`pace_short`, …) plus the options
-  of `/auto`, so you can change them or add your own.
-  `/image [GUIDANCE]` writes a prompt for an image model (Krea 2) that
-  shows what is happening right now: one paragraph describing the people by
-  appearance (not by name), their poses, the place, the light and the shot.
-  The guidance steers it, e.g. `/image close-up of her face as she reads the
-  letter` or `/image wide shot, oil painting`. It does not change the scene.
-  `/retry` redoes an auto turn at the same pace. `*actions*` and `[notes]`
-  are highlighted in the output. The scene belongs to the session (`/new`
-  starts without one) and is saved in `.reppu/sessions/<id>-larp.json`.
+- **code**: a coding agent (`agent: true`) with four tools: `read`,
+  `write`, `edit`, `bash`, plus the agent commands `/diff`, `/compact`,
+  `/allow`, `/deny` and `/sandbox off`.
+- **story**: each input says what happens next, and the model's passage is
+  appended to a story file.
+- **roleplay**: you play one character and the model plays another, with a
+  command to set the scene.
 
 Content modes never give the model tools; Reppu writes the files itself.
 All modes share project memory (`.reppu/memory.json`): characters, notes
@@ -253,7 +238,7 @@ description: talks like a pirate   # shown in /mode and /help
 temperature: 0.9                   # default 0.7
 effort: "off"                      # off | low | high | xhigh (agent modes: also auto)
 memory: false                      # what withMemory adds: project notes and memory
-agent: false                       # true: the coding agent (see code.reppu.yaml)
+agent: false                       # true: a coding agent; templates.system is its prompt ({{.root}}: project root)
 state:                             # saved data, a JSON file
   file: pirate.json                # default NAME.json
   scope: session                   # session (next to the transcript) | project (.reppu/)
@@ -348,12 +333,12 @@ warning. Example user config:
 
 ```json
 {
-  "default_backend": "extensa",
+  "default_backend": "local",
   "backends": {
-    "extensa": {"url": "http://127.0.0.1:8087/v1", "model": "qwen4-35b-a3b",
-                "effort": true, "tools": true, "context": 131072,
-                "start_hint": "extensa-serve"},
-    "other":   {"url": "http://127.0.0.1:8080/v1", "model": "auto"}
+    "local":  {"url": "http://127.0.0.1:8080/v1", "model": "auto",
+               "start_hint": "llama-server -m model.gguf"},
+    "ollama": {"url": "http://127.0.0.1:11434/v1", "model": "llama3.2",
+               "effort": false, "tools": true, "context": 131072}
   },
   "budget_tokens": 16000,
   "max_output_tokens": 16384,
@@ -395,7 +380,7 @@ Files reppu keeps:
 | Path | Content |
 |---|---|
 | `<project>/.reppu/sessions/<id>.jsonl` | full transcript (requests, responses, tool calls and results, usage) |
-| `<project>/.reppu/sessions/<id>-larp.json` | that session's larp scenario and conversation |
+| `<project>/.reppu/sessions/<id>-<state file>` | a mode's saved state for that session (like vanilla's conversation) |
 | `<project>/.reppu/images/` | copies of attached images |
 | `<project>/.reppu/memory.json` | shared project memory |
 | `<project>/.reppu/backups/<session>/` | file backups for `/undo` and `/diff` |
@@ -415,7 +400,7 @@ Files reppu keeps:
   reads of secret files. `edit` and `write` of a secret file ask before the
   file is read (an edit result shows diff context and similar lines). Common token formats are redacted from everything that reaches the
   model, the screen or the session log (tool output, command lines, the
-  output tail kept for evicted results). A mode's story `file` is
+  output tail kept for evicted results). A file named in a mode's settings is
   resolved the same way each time they are used: outside the project, through
   a symlink out of it or onto a protected path they are refused, and a
   project `.reppu/config.json` may not point them outside the project.
@@ -490,7 +475,7 @@ Files reppu keeps:
   approved a command that runs `git` itself (`git init`, `git config`,
   `git remote add`), changes are reported but kept. Files over 1 MiB are
   detected but cannot be restored.
-- **State files:** reppu's own files in `.reppu/` (memory, story
+- **State files:** reppu's own files in `.reppu/` (memory, mode
   state, backups and their index, session logs, the `/memory` and `/context`
   buffers, `tmp/`) are never written through a symlink: every directory
   from the project root down must be a real directory, files are replaced

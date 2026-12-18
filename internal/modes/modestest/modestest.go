@@ -1,6 +1,6 @@
-// Package modestest gives tests the modes that are kept outside Reppu
-// (chat, code, larp, story). They are not part of Reppu: tests find them in
-// $REPPU_MODES_DIR, or else ~/reppu-modes, and skip when they are missing.
+// Package modestest gives tests a folder of extra mode files (chat, code,
+// larp, story) that are not part of Reppu. Tests find it in
+// $REPPU_MODES_DIR and skip when it is not set.
 // Only tests import this package, so it never ends up in the binary.
 package modestest
 
@@ -17,11 +17,10 @@ func Dir(t testing.TB) string {
 	t.Helper()
 	dir := os.Getenv("REPPU_MODES_DIR")
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, "reppu-modes")
+		t.Skip("set REPPU_MODES_DIR to a folder with chat, code, larp and story mode files")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "code"+modes.Suffix)); err != nil {
-		t.Skipf("needs the extra modes in %s (or set REPPU_MODES_DIR)", dir)
+		t.Skipf("REPPU_MODES_DIR (%s) has no code mode file", dir)
 	}
 	return dir
 }

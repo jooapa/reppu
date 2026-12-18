@@ -562,7 +562,7 @@ func TestUnreachableExitCode(t *testing.T) {
 	cfg := config.Default()
 	cfg.DefaultMode = "code"  // these tests drive the code agent
 	cfg.SessionTitles = false // scripted replies are not for titles
-	cfg.Backends["extensa"] = config.Backend{URL: "http://127.0.0.1:1/v1", Model: "m", Effort: config.CapTrue, Tools: config.CapTrue, StartHint: "extensa-serve"}
+	cfg.Backends["local"] = config.Backend{URL: "http://127.0.0.1:1/v1", Model: "m", Effort: config.CapTrue, Tools: config.CapTrue, StartHint: "start-my-server"}
 	out, _ := os.CreateTemp(base, "out")
 	app, err := NewApp(Options{Root: t.TempDir(), Cfg: cfg, Paths: config.Paths{ConfigDir: base, StateDir: base, CacheDir: base},
 		NonInteractive: true, Stdin: out, Stdout: out, Stderr: out})
@@ -578,7 +578,7 @@ func TestUnreachableExitCode(t *testing.T) {
 		t.Fatal("too slow")
 	}
 	data, _ := os.ReadFile(out.Name())
-	if !strings.Contains(string(data), "extensa is not running at 127.0.0.1:1. Start it with: extensa-serve") {
+	if !strings.Contains(string(data), "local is not running at 127.0.0.1:1. Start it with: start-my-server") {
 		t.Fatalf("message: %s", data)
 	}
 }

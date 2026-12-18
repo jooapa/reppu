@@ -44,10 +44,10 @@ reppu                       interactive session; the current directory is the pr
 reppu "add a save button"   run one task, then stay interactive
 reppu -p "task"             run one task non-interactively and exit
 reppu -C DIR                use DIR as the project root
-reppu --backend NAME        use this backend or running server, without asking
-reppu --effort low          off | low | high | xhigh for this run
-reppu --mode NAME           start in this mode (default: config default_mode, vanilla)
-reppu --resume              resume the last session of this project
+reppu -b, --backend NAME    use this backend or running server, without asking
+reppu -e, --effort low      off | low | high | xhigh for this run
+reppu -m, --mode NAME       start in this mode (default: config default_mode, vanilla)
+reppu -r, --resume          resume the last session of this project
 ```
 
 Exit codes: 0 ok, 1 task failed, 2 usage error, 3 backend unreachable.

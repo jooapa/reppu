@@ -31,14 +31,15 @@ Usage:
   reppu -p "task"             run one task non-interactively and exit
                                (commands not on the allowlist are denied)
 Options:
-  -C DIR            use DIR as the project root
-  --backend NAME    use this backend (from config, or a running server such
-                    as llama-8080) instead of connecting automatically
-  --effort LEVEL    off, low, high or xhigh for this run
-  --mode MODE       start in this mode: vanilla, or a mode file of your own
-                    or one of your own (default: config default_mode)
-  --resume          resume the last session of this project
-  --version, --help
+  -C DIR                use DIR as the project root
+  -b, --backend NAME    use this backend (from config, or a running server
+                        such as llama-8080) instead of connecting automatically
+  -e, --effort LEVEL    off, low, high or xhigh for this run
+  -m, --mode MODE       start in this mode: vanilla, or a mode file of your
+                        own (default: config default_mode)
+  -r, --resume          resume the last session of this project
+  -v, --version         print the version
+  -h, --help            this help
 
 Type /help in a session for commands. Exit codes: 0 ok, 1 task failed,
 2 usage error, 3 backend unreachable.
@@ -61,11 +62,16 @@ func run(args []string) int {
 	)
 	fs.StringVar(&dir, "C", "", "")
 	fs.StringVar(&backend, "backend", "", "")
+	fs.StringVar(&backend, "b", "", "")
 	fs.StringVar(&effort, "effort", "", "")
+	fs.StringVar(&effort, "e", "", "")
 	fs.StringVar(&mode, "mode", "", "")
+	fs.StringVar(&mode, "m", "", "")
 	fs.StringVar(&prompt, "p", "", "")
 	fs.BoolVar(&resume, "resume", false, "")
+	fs.BoolVar(&resume, "r", false, "")
 	fs.BoolVar(&showVersion, "version", false, "")
+	fs.BoolVar(&showVersion, "v", false, "")
 	fs.BoolVar(&help, "help", false, "")
 	fs.BoolVar(&help, "h", false, "")
 	if err := parseInterspersed(fs, args); err != nil {

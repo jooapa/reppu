@@ -61,6 +61,8 @@ type Client struct {
 	Vision Vision
 	// LoadImage returns the stored copy of an attached image.
 	LoadImage func(file string) ([]byte, error)
+	// OnToken, if set, is called for each streamed piece of a reply.
+	OnToken func(reasoning bool)
 
 	imageState map[string]int // by stored name: imageAccepted or imageRefused
 	models     []ModelInfo    // the last answer of Models
@@ -276,6 +278,9 @@ func (c *Client) Stream(ctx context.Context, req Request, onEvent func(Event) er
 		}
 		if (ev.Content != "" || ev.Reasoning != "" || ev.ToolStart != "" || ev.ToolArgs > 0) && res.FirstByte.IsZero() {
 			res.FirstByte = time.Now()
+		}
+		if c.OnToken != nil && (ev.Content != "" || ev.Reasoning != "") {
+			c.OnToken(ev.Content == "")
 		}
 		if onEvent != nil {
 			if e := onEvent(ev); e != nil {

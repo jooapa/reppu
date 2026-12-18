@@ -68,7 +68,9 @@ type App struct {
 	Modes   *modes.Set
 
 	BackendName    string
-	askServer      bool              // ask which running server to use at the start
+	backendFlag    bool              // --backend was given: no search at the start
+	resumed        bool              // started with --resume
+	Screen         *term.Screen      // the full-screen view (interactive terminal)
 	servers        []discover.Server // the last /backend list
 	modeFromFlag   bool              // --mode was given; --resume keeps it
 	Backend        config.Backend
@@ -158,7 +160,18 @@ func NewApp(o Options) (*App, error) {
 	if o.NonInteractive {
 		aux = term.NewOut(stderr)
 	}
-	app.UI = &TermUI{Out: out, Aux: aux, In: app.In, NonInteractive: o.NonInteractive, Think: cfg.ThinkDisplay == "show", Editor: cfg.Editor}
+	if !o.NonInteractive && app.In.TTY && term.IsTerminal(int(stdout.Fd())) {
+		scr := term.NewScreen(stdin, stdout)
+		scr.Hist, scr.Complete, scr.Paste, scr.OnInterrupt = histAdapter{app.Hist}, app.Complete, app.pasteClipboard, app.Interrupt
+		app.Screen, app.In.Screen = scr, scr
+		_, noColor := os.LookupEnv("NO_COLOR")
+		out = &term.Out{W: scr, TTY: true, Color: !noColor, Live: scr}
+		aux = out
+	}
+	app.UI = &TermUI{Out: out, Aux: aux, In: app.In, Screen: app.Screen, NonInteractive: o.NonInteractive, Think: cfg.ThinkDisplay == "show", Editor: cfg.Editor}
+	if app.Screen != nil {
+		app.banner()
+	}
 	for _, w := range modeWarns {
 		app.UI.Warn(w)
 	}
@@ -245,7 +258,8 @@ func NewApp(o Options) (*App, error) {
 	}
 	app.BackendName = name
 	app.Backend = cfg.Backends[name]
-	app.askServer = o.Backend == "" && !o.NonInteractive && app.In.TTY
+	app.backendFlag = o.Backend != ""
+	app.resumed = resumeID != ""
 	app.Sess.Log("start", map[string]any{"root": root, "backend": name, "mode": app.Mode, "resumed": resumeID != ""})
 	return app, nil
 }
@@ -404,6 +418,9 @@ func (app *App) Connect(c context.Context, name string) error {
 	}
 	client.SendEffort = sendEffort
 	client.LoadImage = app.loadImage
+	if app.Screen != nil {
+		client.OnToken = app.Screen.Token
+	}
 	client.Vision = client.DetectVision(c)
 	needProbe := false
 	if b.Tools.Known() {
@@ -446,6 +463,7 @@ func (app *App) Connect(c context.Context, name string) error {
 	app.Content.Client = client
 	app.Content.SendEffort = sendEffort
 	app.Sess.Log("backend", map[string]any{"name": name, "url": b.URL, "model": model, "caps": caps, "effort": sendEffort})
+	app.pushStatus()
 	return nil
 }
 
@@ -572,6 +590,7 @@ func (app *App) applyMode() {
 	if !m.Agent {
 		code = app.Modes.FirstAgent()
 	}
+	defer app.pushStatus()
 	app.Agent.Eng.Core = CorePrompt(code, app.Root)
 	app.Agent.Temperature = 0.3
 	if code != nil && code.Temperature != nil {
@@ -714,16 +733,24 @@ func (app *App) Run(base context.Context, initial string) int {
 	if app.sandboxNote != "" {
 		app.UI.Warn(app.sandboxNote)
 	}
-	if app.askServer && !app.chooseServer(base, app.readPlain) {
-		return 0
+	if app.Screen != nil {
+		if err := app.Screen.Start(); err != nil {
+			app.UI.Error(err.Error())
+			return 1
+		}
+		defer app.Screen.Stop()
+		if app.resumed {
+			app.showHistory()
+		}
 	}
-	if err := app.Connect(base, app.BackendName); err != nil {
-		app.UI.Error(err.Error())
-		app.UI.Info("type a message to retry, or /backend NAME")
-	}
+	app.autoConnect(base)
 	if initial != "" {
-		app.UI.Out.Println(app.UI.Aux.Dim(app.StatusLine()))
-		app.UI.Out.Println("> " + initial)
+		if app.Screen != nil {
+			app.Screen.EchoUser(initial)
+		} else {
+			app.UI.Out.Println(app.UI.Aux.Dim(app.StatusLine()))
+			app.UI.Out.Println("> " + initial)
+		}
 		if _, err := app.RunInput(base, initial); err != nil && !errors.Is(err, context.Canceled) {
 			app.UI.Error(err.Error())
 		}
@@ -732,12 +759,19 @@ func (app *App) Run(base context.Context, initial string) int {
 		if base.Err() != nil {
 			return 0
 		}
-		if app.In.TTY {
+		if app.Screen != nil {
+			app.pushStatus()
+		} else if app.In.TTY {
 			app.UI.Out.Println(app.UI.Aux.Dim(app.StatusLine()))
 		}
 		line, err := app.In.ReadLine("> ")
+		var ka *term.KeyAction
+		if errors.As(err, &ka) {
+			app.keyAction(base, ka.Name)
+			continue
+		}
 		if errors.Is(err, io.EOF) {
-			if app.In.TTY {
+			if app.In.TTY && app.Screen == nil {
 				app.UI.Out.Println("")
 			}
 			return 0

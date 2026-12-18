@@ -188,8 +188,8 @@ func (a *Agent) printStats(before Totals, wall time.Duration) {
 	if gen > 0 {
 		tps = float64(comp) / gen.Seconds()
 	}
-	a.UI.Stats(fmt.Sprintf("%.1f tok/s · %d tokens · %.1fs · prompt %s (%s cached)",
-		tps, comp, wall.Seconds(), fmtK(a.LastPrompt), fmtK(a.LastCached)))
+	a.UI.Stats(fmt.Sprintf("%.1fs · %d tokens · %.1f tok/s · prompt %s (%s cached)",
+		wall.Seconds(), comp, tps, fmtK(a.LastPrompt), fmtK(a.LastCached)))
 }
 
 func fmtK(n int) string {

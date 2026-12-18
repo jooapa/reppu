@@ -1,6 +1,7 @@
 package term
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -38,6 +39,12 @@ const (
 	KeyPasteStart
 	KeyPasteEnd
 	KeyEsc
+	KeyShiftTab
+	KeyCtrlB
+	KeyPgUp
+	KeyPgDn
+	KeyWheelUp
+	KeyWheelDown
 	KeyUnknown
 )
 
@@ -91,14 +98,16 @@ func (p *KeyParser) Pending() bool { return len(p.buf) > 0 }
 func parseKey(b []byte) (Key, int) {
 	c := b[0]
 	switch c {
-	case '\r', '\n':
+	case '\r':
 		return Key{Kind: KeyEnter}, 1
+	case '\n': // Ctrl+J: a new line
+		return Key{Kind: KeyAltEnter}, 1
 	case 127, 8:
 		return Key{Kind: KeyBackspace}, 1
 	case 1:
 		return Key{Kind: KeyCtrlA}, 1
 	case 2:
-		return Key{Kind: KeyLeft}, 1
+		return Key{Kind: KeyCtrlB}, 1
 	case 3:
 		return Key{Kind: KeyCtrlC}, 1
 	case 4:
@@ -185,7 +194,12 @@ func parseEscape(b []byte) (Key, int) {
 		}
 		params, final := string(b[2:i]), b[i]
 		n := i + 1
+		if strings.HasPrefix(params, "<") && (final == 'M' || final == 'm') {
+			return mouseKey(params[1:], final), n
+		}
 		switch final {
+		case 'Z':
+			return Key{Kind: KeyShiftTab}, n
 		case 'A':
 			return Key{Kind: KeyUp}, n
 		case 'B':
@@ -212,16 +226,17 @@ func parseEscape(b []byte) (Key, int) {
 				return Key{Kind: KeyEnd}, n
 			case "3":
 				return Key{Kind: KeyDelete}, n
+			case "5":
+				return Key{Kind: KeyPgUp}, n
+			case "6":
+				return Key{Kind: KeyPgDn}, n
 			case "200":
 				return Key{Kind: KeyPasteStart}, n
 			case "201":
 				return Key{Kind: KeyPasteEnd}, n
 			}
 		case 'u':
-			// kitty/ghostty CSI-u: 13;3u is Alt+Enter, 13;2u Shift+Enter.
-			if params == "13;3" || params == "13;2" {
-				return Key{Kind: KeyAltEnter}, n
-			}
+			return csiU(params), n
 		}
 		return Key{Kind: KeyUnknown}, n
 	}
@@ -231,6 +246,57 @@ func parseEscape(b []byte) (Key, int) {
 		return Key{}, 0
 	}
 	return Key{Kind: KeyUnknown}, 1 + n
+}
+
+// mouseKey decodes an SGR mouse report ("64;10;5" + M): only the wheel
+// counts.
+func mouseKey(params string, final byte) Key {
+	b, _, _ := strings.Cut(params, ";")
+	switch b {
+	case "64":
+		return Key{Kind: KeyWheelUp}
+	case "65":
+		return Key{Kind: KeyWheelDown}
+	}
+	return Key{Kind: KeyUnknown}
+}
+
+// csiU decodes a key in the kitty keyboard protocol ("99;5" + u is
+// Ctrl+C): Shift or Alt with Enter is a new line, Ctrl with a letter is
+// its control key.
+func csiU(params string) Key {
+	cps, mods, _ := strings.Cut(params, ";")
+	cps, _, _ = strings.Cut(cps, ":")
+	mods, _, _ = strings.Cut(mods, ":")
+	cp, m := 0, 1
+	fmt.Sscanf(cps, "%d", &cp)
+	if mods != "" {
+		fmt.Sscanf(mods, "%d", &m)
+	}
+	m--
+	shift, alt, ctrl := m&1 != 0, m&2 != 0, m&4 != 0
+	switch {
+	case cp == 13 && (shift || alt || ctrl):
+		return Key{Kind: KeyAltEnter}
+	case cp == 13:
+		return Key{Kind: KeyEnter}
+	case cp == 9 && shift:
+		return Key{Kind: KeyShiftTab}
+	case cp == 9:
+		return Key{Kind: KeyTab}
+	case cp == 27:
+		return Key{Kind: KeyEsc}
+	case cp == 127 && (alt || ctrl):
+		return Key{Kind: KeyCtrlW}
+	case cp == 127:
+		return Key{Kind: KeyBackspace}
+	case ctrl && cp >= 'a' && cp <= 'z':
+		k, _ := parseKey([]byte{byte(cp - 'a' + 1)})
+		return k
+	case !ctrl && !alt && cp >= 32:
+		return Key{Kind: KeyRune, R: rune(cp)}
+	}
+	return Key{Kind: KeyUnknown}
 }
 
 // Action is the editor's response to a key.

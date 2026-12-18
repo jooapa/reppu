@@ -16,7 +16,13 @@ type Out struct {
 	W     io.Writer
 	Color bool
 	TTY   bool
-	mu    sync.Mutex
+	// Live, when set, shows spinners and live lines (a Screen).
+	Live interface {
+		StartLive(label func() string, tail func() []string)
+		StopLive()
+		LiveActive() bool
+	}
+	mu sync.Mutex
 	// spinner state
 	spinCancel context.CancelFunc
 	spinDone   chan struct{}
@@ -47,7 +53,9 @@ func (o *Out) Cyan(s string) string   { return o.style("36", s) }
 
 // Print writes s, stopping the spinner first.
 func (o *Out) Print(s string) {
-	o.StopSpinner()
+	if o.Live == nil {
+		o.StopSpinner()
+	}
 	o.mu.Lock()
 	io.WriteString(o.W, s)
 	o.mu.Unlock()
@@ -71,6 +79,10 @@ func (o *Out) StartSpinner(ctx context.Context, label func() string) {
 // spinner line (for example the tail of a running command's output). tail
 // is called on each frame; its lines are cut to the terminal width.
 func (o *Out) StartLive(ctx context.Context, label func() string, tail func() []string) {
+	if o.Live != nil {
+		o.Live.StartLive(label, tail)
+		return
+	}
 	if !o.TTY {
 		return
 	}
@@ -135,6 +147,10 @@ func fitWidth(s string, w int) string {
 
 // StopSpinner stops and clears the spinner, if running.
 func (o *Out) StopSpinner() {
+	if o.Live != nil {
+		o.Live.StopLive()
+		return
+	}
 	o.mu.Lock()
 	cancel, done := o.spinCancel, o.spinDone
 	o.spinCancel, o.spinDone = nil, nil
@@ -147,6 +163,9 @@ func (o *Out) StopSpinner() {
 
 // SpinnerActive reports whether a spinner is running.
 func (o *Out) SpinnerActive() bool {
+	if o.Live != nil {
+		return o.Live.LiveActive()
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.spinCancel != nil

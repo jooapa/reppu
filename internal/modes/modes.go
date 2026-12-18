@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"reppu/internal/term"
 	"slices"
 	"sort"
 	"strings"
@@ -72,6 +73,7 @@ type Mode struct {
 	Name        string             `yaml:"-"` // from the file name
 	Path        string             `yaml:"-"` // "" for built-in
 	Description string             `yaml:"description"`
+	Color       string             `yaml:"color"` // the mode's color in the input box and status bar
 	Agent       bool               `yaml:"agent"` // the coding agent: tools, approval, sandbox
 	Temperature *float64           `yaml:"temperature"`
 	Effort      string             `yaml:"effort"`
@@ -184,6 +186,11 @@ func (m *Mode) check() error {
 	}
 	if m.Temperature != nil && (*m.Temperature < 0 || *m.Temperature > 2) {
 		return fmt.Errorf("temperature must be between 0 and 2")
+	}
+	if m.Color != "" {
+		if _, _, err := term.ParseColor(m.Color); err != nil {
+			return fmt.Errorf("color: %w", err)
+		}
 	}
 	switch m.Effort {
 	case "", "off", "low", "high", "xhigh":

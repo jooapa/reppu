@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,49 +27,42 @@ func stubServers(t *testing.T, lists ...[]discover.Server) {
 	}
 }
 
-func answers(lines ...string) func(string) (string, error) {
-	return func(string) (string, error) {
-		if len(lines) == 0 {
-			return "", io.EOF
-		}
-		l := lines[0]
-		lines = lines[1:]
-		return l, nil
-	}
-}
-
-func TestChooseServer(t *testing.T) {
+func TestAutoConnectAndBackend(t *testing.T) {
 	h := newHarness(t, hopt{tools: true}, fakeserver.Response{Content: "hi"})
 	found := discover.Server{Name: "llama-8080", Kind: "llama-server", Model: "/m/gemma.gguf", Context: 32768, Vision: llm.VisionYes, Found: true,
 		Backend: config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapTrue}}
 	loading := found
 	loading.Loading = true
 	fake := discover.Server{Name: "fake", Kind: "server", Model: "fake-model", Backend: h.cfg.Backends["fake"]}
-	stubServers(t, nil, []discover.Server{fake, loading}, []discover.Server{fake, found})
-	// Nothing runs; then it is loading; an empty answer and a wrong number
-	// choose nothing; then 2.
-	if !h.app.chooseServer(context.Background(), answers("", "2", "", "7", "2")) {
-		t.Fatal("quit")
+	// Nothing runs: no question, just a note.
+	stubServers(t, nil)
+	h.app.BackendName, h.app.Client = "none", nil
+	h.app.autoConnect(context.Background())
+	if h.app.Client != nil || !strings.Contains(h.output(), "no AI server is running") || strings.Contains(h.output(), "start-fake") {
+		t.Fatalf("nothing running:\n%s", h.output())
 	}
-	if h.app.BackendName != "llama-8080" {
-		t.Fatalf("chose %q", h.app.BackendName)
+	// A loading server is skipped; the first one that runs is used.
+	stubServers(t, []discover.Server{loading, found, fake})
+	h.app.autoConnect(context.Background())
+	if h.app.BackendName != "llama-8080" || h.app.Client == nil {
+		t.Fatalf("connected to %q", h.app.BackendName)
 	}
-	for _, want := range []string{"no AI server is running", "start-fake", "still loading", "llama-server · gemma.gguf · 32K context · images", "1 to 2"} {
-		if !strings.Contains(h.output(), want) {
-			t.Errorf("output lacks %q:\n%s", want, h.output())
-		}
+	// The default backend wins when it runs.
+	stubServers(t, []discover.Server{found, fake})
+	h.app.BackendName = "fake"
+	h.app.autoConnect(context.Background())
+	if h.app.BackendName != "fake" {
+		t.Fatalf("connected to %q", h.app.BackendName)
 	}
-	if err := h.app.Connect(context.Background(), h.app.BackendName); err != nil {
-		t.Fatal(err)
+	stubServers(t, []discover.Server{fake, found})
+	if err := h.run("/backend"); err != nil || !strings.Contains(h.output(), "llama-server · gemma.gguf · 32K context · images") {
+		t.Fatalf("/backend: %v\n%s", err, h.output())
 	}
-	if err := h.run("/backend 1"); err != nil || h.app.BackendName != "fake" {
-		t.Fatalf("/backend 1: %v %s", err, h.app.BackendName)
+	if err := h.run("/backend 2"); err != nil || h.app.BackendName != "llama-8080" {
+		t.Fatalf("/backend 2: %v %s", err, h.app.BackendName)
 	}
-	if err := h.run("/backend 9"); err == nil || h.app.BackendName != "fake" {
+	if err := h.run("/backend 9"); err == nil || h.app.BackendName != "llama-8080" {
 		t.Fatalf("/backend 9: %v", err)
-	}
-	if h.app.chooseServer(context.Background(), answers("q")) {
-		t.Fatal("q must quit")
 	}
 }
 

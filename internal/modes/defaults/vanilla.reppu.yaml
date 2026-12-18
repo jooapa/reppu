@@ -7,6 +7,7 @@
 # (NAME.reppu.yaml -> /mode NAME), and everything the mode does is written
 # below as steps. See README.md, "Writing a mode".
 description: nothing added; you edit the context yourself
+color: cyan
 temperature: 0.7
 effort: low
 memory: false

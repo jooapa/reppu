@@ -2,19 +2,15 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
 	"reppu/internal/config"
 	"reppu/internal/discover"
 	"reppu/internal/llm"
-	"reppu/internal/term"
 	"reppu/internal/tools"
 )
 
@@ -76,68 +72,6 @@ func pickServer(list []discover.Server, arg string) (discover.Server, bool) {
 		}
 	}
 	return discover.Server{}, false
-}
-
-// chooseServer lists the running servers at the start and asks which one to
-// use. It returns false when the user quits.
-func (app *App) chooseServer(c context.Context, read func(prompt string) (string, error)) bool {
-	ui := app.UI
-	for c.Err() == nil {
-		list := AddRunning(c, app.Cfg)
-		prompt := "server number (r = search again, q = quit): "
-		if len(list) == 0 {
-			ui.Warn("no AI server is running")
-			var hints []string
-			for _, b := range app.Cfg.Backends {
-				if b.StartHint != "" {
-					hints = append(hints, b.StartHint)
-				}
-			}
-			if sort.Strings(hints); len(hints) > 0 {
-				ui.Info("start one in another terminal: " + strings.Join(hints, ", "))
-			}
-			prompt = "Enter = search again, s = continue without a server, q = quit: "
-		} else {
-			ui.Info("running servers:")
-			for _, l := range serverLines(list, "") {
-				ui.Out.Println(l)
-			}
-		}
-		for {
-			line, err := read(prompt)
-			if errors.Is(err, io.EOF) || errors.Is(err, term.ErrInterrupt) {
-				return false
-			}
-			if err != nil {
-				ui.Error(err.Error())
-				return false
-			}
-			line = strings.ToLower(strings.TrimSpace(line))
-			if line == "q" || line == "/quit" || line == "/exit" {
-				return false
-			}
-			if line == "r" || line == "" && len(list) == 0 {
-				break
-			}
-			if line == "s" && len(list) == 0 {
-				return true
-			}
-			s, ok := pickServer(list, line)
-			if !ok {
-				if len(list) > 0 {
-					ui.Info(fmt.Sprintf("type a number from 1 to %d", len(list)))
-				}
-				continue
-			}
-			if s.Loading {
-				ui.Info(s.Name + " is still loading its model; try again in a moment")
-				break
-			}
-			app.BackendName, app.Backend = s.Name, s.Backend
-			return true
-		}
-	}
-	return false
 }
 
 // readPlain reads a line without history and completion.

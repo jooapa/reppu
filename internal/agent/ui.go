@@ -27,7 +27,9 @@ type TermUI struct {
 	Think          bool
 	// Editor is the editor command from the config.
 	Editor string
-	// OnSpinner, if set, is the context for spinners.
+	// Screen, when set, is the full-screen view: spinners and stats go to
+	// its status bar.
+	Screen  *term.Screen
 	mu      sync.Mutex
 	midLine bool // last Stream output did not end with a newline
 	md      *term.Markdown
@@ -39,7 +41,9 @@ func (u *TermUI) markdown() *term.Markdown {
 	if u.md == nil {
 		out := u.Out
 		u.md = &term.Markdown{Out: out.Print, Color: out.Color}
-		if out.Color {
+		if u.Screen != nil {
+			u.md.Width, u.md.Logical = u.Screen.Width, true
+		} else if out.Color {
 			if f, ok := out.W.(interface{ Fd() uintptr }); ok {
 				fd := int(f.Fd())
 				u.md.Width = func() int { w, _ := term.Size(fd); return w }
@@ -115,8 +119,14 @@ func (u *TermUI) Error(s string) { u.aux(u.Aux.Red("error: " + term.Visible(s, f
 // characters visibly: they show file names and commands the model chose.
 func (u *TermUI) ToolLine(s string) { u.aux("  " + u.Aux.Dim("· "+term.Visible(s, false))) }
 
-// Stats prints the per-turn stats line.
-func (u *TermUI) Stats(line string) { u.aux("  " + u.Aux.Dim(term.Visible(line, false))) }
+// Stats prints the per-turn stats line (on a screen: in the status bar).
+func (u *TermUI) Stats(line string) {
+	if u.Screen != nil {
+		u.Screen.Done(line)
+		return
+	}
+	u.aux("  " + u.Aux.Dim(term.Visible(line, false)))
+}
 
 // Thinking streams thinking text dimmed.
 func (u *TermUI) Thinking(s string) {
@@ -135,6 +145,10 @@ func (u *TermUI) ShowThinking() bool { return u.Think }
 func (u *TermUI) Busy(label string, tokens func() int) {
 	u.endTable()
 	u.markdown().Reset() // a new reply starts outside any code block
+	if u.Screen != nil {
+		u.Screen.Busy(label)
+		return
+	}
 	u.Out.StartSpinner(context.Background(), func() string {
 		if tokens == nil {
 			return label
@@ -172,6 +186,14 @@ func oneLineCmd(cmd string) string {
 func (u *TermUI) Done(res *llm.Result, label string) {
 	u.Out.StopSpinner()
 	u.ensureNewline()
+	if u.Screen != nil {
+		sum := ""
+		if label != "quiet" && res != nil && res.Usage != nil {
+			sum = fmt.Sprintf("%.1fs · %d tokens · %.1f tok/s", res.End.Sub(res.Start).Seconds(), res.Usage.CompletionTokens, res.TokPerSec())
+		}
+		u.Screen.Done(sum)
+		return
+	}
 	if label == "quiet" || res == nil || res.Usage == nil {
 		return
 	}

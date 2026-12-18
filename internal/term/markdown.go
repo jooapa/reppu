@@ -18,6 +18,9 @@ type Markdown struct {
 	Out   func(string) // where rendered text goes
 	Color bool
 	Width func() int // terminal columns; nil or <= 0 disables redraws
+	// Logical: Out keeps whole lines and wraps them itself (a Screen), so
+	// erasing moves by lines, not terminal rows.
+	Logical bool
 
 	line      strings.Builder // current, incomplete line
 	shown     int             // display columns of line already printed raw
@@ -138,6 +141,9 @@ func (m *Markdown) finishLine() {
 			return // cannot be erased later: wait for the next line
 		}
 		m.headerRows = textRows(out, w)
+		if m.Logical {
+			m.headerRows = strings.Count(out, "\n") + 1
+		}
 	}
 	m.Out(erase + out + "\n")
 }
@@ -150,7 +156,7 @@ func (m *Markdown) erase(above int) string {
 	}
 	// Back to the start of the first row of what was printed raw.
 	rows := 1
-	if w := m.width(); w > 0 && m.shown > 0 {
+	if w := m.width(); w > 0 && m.shown > 0 && !m.Logical {
 		rows = (m.shown + w - 1) / w
 	}
 	m.shown = 0

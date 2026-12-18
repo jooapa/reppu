@@ -31,7 +31,8 @@ var previous = map[string][]string{
 	"story.reppu.yaml": {"2716f62d81d5f4f243bb750de2010e9502f3a5009bae74d8cb65f7548acbfccc",
 		"28a888ac33840448d7b88ce6cb6f8d592f8ac6c26cedab16f8aca88d72800a70"},
 	"vanilla.reppu.yaml": {"393c1a2a9140e389249f97c57ef4487ef1ca73b9331bafe46613570a6c3dfce5",
-		"0da5842316ede92bf139c802f8de9cd4562b5246b205b75ab7fcd700795ff7e0"},
+		"0da5842316ede92bf139c802f8de9cd4562b5246b205b75ab7fcd700795ff7e0",
+		"e0fa55fffc0eae66695e3a38839562fd251647c6131d713f697520792bc0d8cf"},
 }
 
 // retired are built-in modes that were removed; an unedited copy is

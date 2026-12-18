@@ -55,7 +55,10 @@ type Reader struct {
 	Complete Completer
 	// Paste, when set, returns the clipboard's text for Ctrl+V, or a
 	// message for the user.
-	Paste   func() (insert, msg string)
+	Paste func() (insert, msg string)
+	// Screen, when set, does all reading: the main prompt ("> ") reads the
+	// input box, other prompts ask a question in it.
+	Screen  *Screen
 	scanner *bufio.Scanner
 	ed      Editor
 	parser  KeyParser
@@ -82,6 +85,12 @@ func (r *Reader) ReadLine(prompt string) (string, error) {
 
 // ReadLineInit is ReadLine with initial buffer text.
 func (r *Reader) ReadLineInit(prompt, initial string) (string, error) {
+	if r.Screen != nil {
+		if prompt == "> " && initial == "" {
+			return r.Screen.ReadInput()
+		}
+		return r.Screen.ReadLine(prompt, initial)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.TTY {
@@ -178,6 +187,9 @@ func (r *Reader) ReadLineInit(prompt, initial string) (string, error) {
 // In non-TTY mode it reads a line and returns its first character.
 // Ctrl+C or EOF returns 0.
 func (r *Reader) ReadKey(prompt string) rune {
+	if r.Screen != nil {
+		return r.Screen.ReadKey(prompt)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	fmt.Fprint(r.Out, prompt)
@@ -386,6 +398,10 @@ func RunEditor(editor, path string) error {
 		ed = "vi"
 	}
 	parts := strings.Fields(ed)
+	if s := active(); s != nil {
+		s.Suspend()
+		defer s.Resume()
+	}
 	cmd := exec.Command(parts[0], append(parts[1:], path)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

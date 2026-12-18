@@ -70,6 +70,13 @@ func (app *App) modeCommand(arg string) error {
 	app.Mode = sub
 	app.applyMode()
 	app.Sess.Log("mode", map[string]string{"mode": sub})
+	if app.Screen != nil {
+		// Each mode has its own conversation: show this one.
+		app.Screen.Clear()
+		app.UI.Info("mode " + sub + " · " + app.mode().Description)
+		app.showHistory()
+		return nil
+	}
 	app.UI.Info("mode " + sub)
 	return nil
 }

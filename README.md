@@ -26,7 +26,7 @@ dependency is `gopkg.in/yaml.v3`.
    ```
 
    Make sure `~/.local/bin` is on your `PATH`.
-3. Run `reppu` in any folder and pick the server from the list. Type a
+3. Run `reppu` in any folder. It connects to the server by itself; type a
    message, or `/` to see the commands.
 
 Reppu finds servers on this machine by itself; to give one a name or add a
@@ -96,28 +96,61 @@ each row becomes a list of `header: value` lines. Piped output and
 `NO_COLOR` print the Markdown as the model wrote it, and the conversation
 always keeps the original text.
 
-## Choosing a server
+## The screen
 
-An interactive start lists the AI servers that are running and asks which one
-to use:
+Reppu fills the terminal window: the conversation on top, the input box at
+the bottom (its border shows the mode in the mode's color) and a status bar
+under it. When you quit, the terminal looks exactly as it did before.
 
-```
-running servers:
-  1  local        llama-server · my-model.gguf · 32K context · images
-  2  ollama-11434 Ollama · llama3.2 · 128K context
-server number (r = search again, q = quit):
-```
+The status bar shows the mode, then what is happening:
 
-It shows the configured backends that answer, plus any OpenAI-compatible
-server on this machine (llama-server, KoboldCpp, Ollama, LM Studio, …) on any
-port you listen on. Servers that are not in the config need no setup; they are
-named after their kind and port. `--backend NAME` skips the question, `-p` and
-piped input use `--backend` or `default_backend`, and `/backend` shows the list
-again and switches. If a server's context is smaller than the configured
-budget, Reppu lowers the prompt budget to three quarters of it.
+- idle: `ready` and the model in use;
+- while the model works: what it does (thinking, writing), the time so far,
+  the tokens received and the current tokens per second;
+- after a reply: how long it took, how many tokens, tokens per second, the
+  time it finished and the model.
 
-While a command runs, its last 5 output lines are shown live under the spinner
-with the elapsed time; the full output is kept for `/show`.
+On the right are the session's title and totals (and, in agent modes, the
+context size).
+
+The input box wraps long text at word boundaries and grows with it. While
+the model works you can keep typing; Enter queues the message, which is
+sent when the reply ends.
+
+| Key | Action |
+|---|---|
+| Enter | send |
+| Alt+Enter, Shift+Enter, Ctrl+J, or `\` at the end | new line |
+| Tab / Shift+Tab | next / previous mode (Tab completes when a menu is open) |
+| Ctrl+B | pick a running server |
+| PgUp / PgDn, mouse wheel | scroll the conversation |
+| Esc or Ctrl+C | stop the current answer or command |
+| Ctrl+C | clear the input box; on an empty box press it twice to exit |
+| Ctrl+V | paste an image (or text) from the clipboard |
+| Ctrl+L | clear the screen |
+| Ctrl+D | exit (on an empty box) |
+| Up / Down | input history (kept in `~/.local/state/reppu/history`) |
+| Ctrl+A/E/U/K/W, Home/End | line editing |
+
+The mouse wheel needs mouse reporting, so to select text with the mouse hold
+Shift while you drag. Shift+Enter needs a terminal that tells it apart from
+Enter (kitty, ghostty, foot, WezTerm); Alt+Enter and Ctrl+J work everywhere.
+
+Each mode keeps its own conversation: switching modes shows that mode's
+conversation, and `--resume` or `/resume` brings the last one back on screen.
+
+**Servers.** Reppu connects at the start without asking: to `--backend`
+if given, else to `default_backend` if it runs, else to the first
+OpenAI-compatible server it finds on this machine (llama-server,
+KoboldCpp, Ollama, LM Studio, …, on any port you listen on). Servers that
+are not in the config need no setup; they are named after their kind and
+port. Ctrl+B or `/backend` lists the running servers and switches. `-p` and
+piped input use `--backend` or `default_backend`. If a server's context is
+smaller than the configured budget, Reppu lowers the prompt budget to three
+quarters of it.
+
+While a command runs, its last 5 output lines are shown live above the input
+box and the status bar shows the elapsed time; the full output is kept for `/show`.
 
 **Sessions.** A session is everything from one sitting: every mode's
 saved state (like vanilla's history, with any `/context` edits), an agent
@@ -143,13 +176,10 @@ and restored or text-mode history is repaired before it goes to a backend
 with structured tool calls (text-mode tool results become user messages), so
 strict OpenAI-compatible servers accept the next request.
 
-Esc closes the completion menu, and answers "no" at a `[y]es [n]o` prompt.
+Esc closes the completion menu, and cancels a `[y]es [n]o` question.
 
-Keys: arrows, Home/End, Ctrl+A/E/U/K/W, Up/Down history (kept in
-`~/.local/state/reppu/history`), Alt+Enter or a trailing `\` for a new line,
-bracketed paste for multi-line input, Ctrl+L to clear, Ctrl+D on an empty line
-to exit. Ctrl+C stops the current answer or command; at an empty prompt press
-it twice to exit.
+When stdin or stdout is not a terminal, Reppu reads lines and prints plain
+text instead of the screen.
 
 ## Commands
 
@@ -235,6 +265,7 @@ A mode file has these keys (unknown keys are errors, so typos show up):
 
 ```yaml
 description: talks like a pirate   # shown in /mode and /help
+color: orange                      # input box and status bar: a name, #rrggbb or 0-255
 temperature: 0.9                   # default 0.7
 effort: "off"                      # off | low | high | xhigh (agent modes: also auto)
 memory: false                      # what withMemory adds: project notes and memory
@@ -494,7 +525,7 @@ Files reppu keeps:
   disable backups, add/redirect backends, or set the editor or modes folder.
 - **Network:** reppu itself only dials the host:port of configured backends
   and, to find running servers, ports on this machine that you (or a known AI
-  server) listen on: one `GET /v1/models` each, at an interactive start, for
+  server) listen on: one `GET /v1/models` each, at the start (unless `--backend` is given), for Ctrl+B,
   `/backend` and for an unknown `--backend` name (enforced in its HTTP dialer, no proxies). No telemetry, no update checks.
 - **Undo:** every write and edit is backed up first; `/undo` restores and
   `/diff` shows the session's changes.

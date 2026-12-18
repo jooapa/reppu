@@ -33,7 +33,7 @@ Usage:
 Options:
   -C DIR            use DIR as the project root
   --backend NAME    use this backend (from config, or a running server such
-                    as llama-8080) instead of choosing from the list
+                    as llama-8080) instead of connecting automatically
   --effort LEVEL    off, low, high or xhigh for this run
   --mode MODE       start in this mode: vanilla, or a mode file of your own
                     or one of your own (default: config default_mode)

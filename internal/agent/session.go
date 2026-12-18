@@ -32,6 +32,14 @@ func (app *App) switchSession(id string, restore bool) error {
 		return err
 	}
 	app.endSession()
+	if app.Screen != nil {
+		app.Screen.Clear()
+		defer func() {
+			if restore {
+				app.showHistory()
+			}
+		}()
+	}
 	app.Sess = s
 	app.Agent.Sess = s
 	app.Content.Log = func(typ string, v any) { _ = s.Log(typ, v) }

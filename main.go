@@ -23,7 +23,7 @@ import (
 
 const version = "0.1.0"
 
-const usage = `reppu: Reppu Harness, a non-bloated harness for local AI
+const usage = `reppu: Reppu, pack it with your own modes: a minimal terminal app for local AI
 
 Usage:
   reppu                       interactive session in the current directory

@@ -1,8 +1,11 @@
-# Reppu Harness
+# Reppu
 
-A non-bloated harness for local AI, in the terminal. It talks to any
-OpenAI-compatible server running on your machine (llama-server, KoboldCpp,
-Ollama, LM Studio, vLLM, …).
+**Pack it with your own modes.**
+
+*Reppu* is Finnish for backpack: it starts empty, and you fill it with what
+you need. A minimal terminal app for local AI that talks to any
+OpenAI-compatible server on your machine (llama-server, KoboldCpp, Ollama,
+LM Studio, vLLM, …).
 
 Out of the box Reppu adds nothing: **vanilla** mode sends only your
 messages. `/system` sets a system prompt, and `/context` opens the

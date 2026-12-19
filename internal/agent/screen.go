@@ -13,7 +13,7 @@ import (
 // banner is the first thing on the screen.
 func (app *App) banner() {
 	ui := app.UI
-	ui.Out.Println(ui.Out.Bold("Reppu Harness") + ui.Out.Dim(" · "+app.Root))
+	ui.Out.Println(ui.Out.Bold("Reppu") + " · pack it with your own modes" + ui.Out.Dim(" · "+app.Root))
 	ui.Out.Println(ui.Out.Dim("Tab switches mode · Ctrl+B picks a server · / commands · @ attaches files · " +
 		"Ctrl+V pastes an image · Alt+Enter or Ctrl+J new line · PgUp/PgDn scroll · Ctrl+D quits"))
 	ui.Out.Println("")

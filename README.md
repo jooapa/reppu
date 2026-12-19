@@ -1,4 +1,4 @@
-# Reppu
+# Reppu Harness
 
 **Pack it with your own modes.**
 

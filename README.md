@@ -1,6 +1,6 @@
 # Reppu Harness
 
-**Pack it with your own modes.**
+**Pack it with your own modes.** Zero dependencies.
 
 *Reppu* is Finnish for backpack: it starts empty, and you fill it with what
 you need. A minimal terminal app for local AI that talks to any
@@ -14,8 +14,9 @@ coding agent, a chat assistant, a story writer, a roleplay partner) is a
 **mode**: one YAML file you write or copy in, holding its prompts and what
 each of its commands does. See [Modes](#modes).
 
-One small binary (about 9.5 MB, about 10 MB RSS at idle); its only
-dependency is `gopkg.in/yaml.v3`.
+One small binary (about 9.5 MB, about 10 MB RSS at idle) with zero
+dependencies: only Go's standard library. Even the YAML reader for mode
+files is Reppu's own (`internal/yaml`).
 
 ## Quick start
 

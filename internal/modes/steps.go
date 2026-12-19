@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"reppu/internal/yaml"
 )
 
 // Step is one instruction of a command. Exactly one action key is set
@@ -57,7 +57,7 @@ func (k *KVs) UnmarshalYAML(n *yaml.Node) error {
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		var v string
 		if err := n.Content[i+1].Decode(&v); err != nil {
-			return fmt.Errorf("line %d: set.%s: %v", n.Content[i+1].Line, n.Content[i].Value, err)
+			return fmt.Errorf("set.%s: %v", n.Content[i].Value, err)
 		}
 		*k = append(*k, KV{n.Content[i].Value, v})
 	}

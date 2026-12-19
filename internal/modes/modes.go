@@ -10,11 +10,9 @@
 package modes
 
 import (
-	"bytes"
 	"embed"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,7 +23,7 @@ import (
 	"strings"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"reppu/internal/yaml"
 )
 
 // Suffix is the file name ending of a mode file.
@@ -161,10 +159,8 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 // Parse reads one mode file.
 func Parse(name string, data []byte) (*Mode, error) {
 	m := &Mode{}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(m); err != nil {
-		if errors.Is(err, io.EOF) {
+	if err := yaml.Unmarshal(data, m); err != nil {
+		if errors.Is(err, yaml.ErrEmpty) {
 			return nil, errors.New("the file is empty")
 		}
 		return nil, err

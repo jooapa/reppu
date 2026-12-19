@@ -5,8 +5,8 @@ OpenAI-compatible server running on your machine (llama-server, KoboldCpp,
 Ollama, LM Studio, vLLM, …).
 
 Out of the box Reppu adds nothing: **vanilla** mode sends only your
-messages, and `/context` opens the whole context in your editor so you can
-write the system prompt or change any message yourself. Anything more (a
+messages. `/system` sets a system prompt, and `/context` opens the
+conversation in your editor so you can change any message yourself. Anything more (a
 coding agent, a chat assistant, a story writer, a roleplay partner) is a
 **mode**: one YAML file you write or copy in, holding its prompts and what
 each of its commands does. See [Modes](#modes).
@@ -240,9 +240,16 @@ agent and its safety rules), so `vanilla.reppu.yaml` is a complete,
 working example: copy it and change anything. See [Writing a mode](#writing-a-mode).
 
 **vanilla** (built in, the default): nothing added. No system prompt, no
-tools, no memory. `/context` opens the context (`=== system ===`,
-`=== user ===`, `=== assistant ===` parts) in the editor; what you save is
-sent from the next message on. Write a system part to give it one.
+tools, no memory.
+
+- `/system TEXT` sets the system prompt; `/system` alone opens it in the
+  editor; `/system show` prints it and `/system clear` removes it. It is
+  sent as a real system message before the conversation, from the next
+  message on, and saved with the session.
+- `/context` opens the conversation (`=== user ===` and `=== assistant ===`
+  parts) in the editor; what you save is sent from the next message on. The
+  system prompt shows there as a one-line note at the top, but is changed
+  only with `/system`.
 
 Some ideas for modes of your own:
 
@@ -314,7 +321,8 @@ replaced, so a broken mode can never lock you out.
 | `trim: {list: LIST, reserve: N, notice: TEXT}` | drop the oldest exchanges that do not fit the budget (`.dropped`) |
 | `read: {file: F, into: NAME}` / `write: {file: F, content: TEXT}` | a project file (a missing file reads as "") |
 | `edit_file: F` | open a project file in the editor |
-| `edit_messages: {list: LIST, system: PATH, default_system: TEXT}` | open a conversation in the editor (`.edited`) |
+| `edit_messages: {list: LIST, system: PATH, default_system: TEXT}` | open a conversation in the editor (`.edited`); with `show_system: TEXT` instead of `system`, the system prompt is a read-only note |
+| `edit_text: {value: PATH, title: TEXT}` | open one text (like a system prompt) in the editor (`.edited`) |
 | `parse_fields: {text, into, fields: {key: [aliases]}, unknown, empty}` | read `key: value \| key: value` |
 | `output: TEXT` | the mode's latest output (session title, echo check) |
 | `save: true` | write the state |

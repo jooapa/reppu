@@ -35,6 +35,7 @@ type Step struct {
 	Write        *WriteSpec        `yaml:"write"`
 	EditFile     string            `yaml:"edit_file"`
 	EditMessages *EditMessagesSpec `yaml:"edit_messages"`
+	EditText     *EditTextSpec     `yaml:"edit_text"`
 	ParseFields  *ParseFieldsSpec  `yaml:"parse_fields"`
 	Output       *string           `yaml:"output"` // the mode's latest output (titles, echo check)
 	Save         bool              `yaml:"save"`
@@ -140,6 +141,16 @@ type EditMessagesSpec struct {
 	System        string `yaml:"system"`
 	DefaultSystem string `yaml:"default_system"`
 	Title         string `yaml:"title"`
+	// ShowSystem, without System, is a system prompt shown at the top as a
+	// read-only note (changed elsewhere, e.g. with /system).
+	ShowSystem string `yaml:"show_system"`
+}
+
+// EditTextSpec opens one text value in the editor (like a system prompt).
+// Afterwards .edited is true when it changed.
+type EditTextSpec struct {
+	Value string `yaml:"value"` // the path of the text
+	Title string `yaml:"title"` // what it is, shown at the top
 }
 
 // ParseFieldsSpec reads "key: value | key: value" (or new lines) into a
@@ -183,6 +194,7 @@ func (s *Step) actions() []string {
 	add(s.Write != nil, "write")
 	add(s.EditFile != "", "edit_file")
 	add(s.EditMessages != nil, "edit_messages")
+	add(s.EditText != nil, "edit_text")
 	add(s.ParseFields != nil, "parse_fields")
 	add(s.Output != nil, "output")
 	add(s.Save, "save")
@@ -342,7 +354,12 @@ func (m *Mode) checkStep(w, act string, s *Step) error {
 				return err
 			}
 		}
-		return c(e.DefaultSystem, e.Title)
+		return c(e.DefaultSystem, e.Title, e.ShowSystem)
+	case "edit_text":
+		if err := p(s.EditText.Value); err != nil {
+			return err
+		}
+		return c(s.EditText.Title)
 	case "parse_fields":
 		f := s.ParseFields
 		if len(f.Fields) == 0 {

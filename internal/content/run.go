@@ -274,6 +274,8 @@ func (r *runner) step(st *modes.Step, depth int) error {
 		return s.UI.EditFile(abs)
 	case st.EditMessages != nil:
 		return r.editMessages(st.EditMessages)
+	case st.EditText != nil:
+		return r.editText(st.EditText)
 	case st.ParseFields != nil:
 		return r.parseFields(st.ParseFields)
 	case st.Output != nil:
@@ -474,7 +476,16 @@ func (r *runner) editMessages(e *modes.EditMessagesSpec) error {
 		sys = &cur
 	}
 	r.data["edited"] = false
-	parsed, err := s.editContext(FormatContext(title, sys, toMessages(r.get(e.List))), sys != nil)
+	text := FormatContext(title, sys, toMessages(r.get(e.List)))
+	if sys == nil && e.ShowSystem != "" {
+		shown, err := r.text(e.ShowSystem)
+		if err != nil {
+			return err
+		}
+		head, rest, _ := strings.Cut(text, "\n")
+		text = head + "\n" + systemNote(shown) + rest
+	}
+	parsed, err := s.editContext(text, sys != nil)
 	if err != nil || parsed == nil {
 		return err
 	}
@@ -490,6 +501,23 @@ func (r *runner) editMessages(e *modes.EditMessagesSpec) error {
 			r.put(e.System, newSys)
 		}
 	}
+	r.data["edited"] = true
+	return nil
+}
+
+// editText opens one text value in the editor.
+func (r *runner) editText(e *modes.EditTextSpec) error {
+	title, err := r.text(e.Title)
+	if err != nil {
+		return err
+	}
+	cur, _ := r.get(e.Value).(string)
+	r.data["edited"] = false
+	v, changed, err := r.s.editValue(title, cur)
+	if err != nil || !changed {
+		return err
+	}
+	r.put(e.Value, v)
 	r.data["edited"] = true
 	return nil
 }

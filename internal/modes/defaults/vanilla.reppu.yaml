@@ -1,7 +1,7 @@
 # Vanilla: nothing added. No system prompt, no tools, no project memory;
-# only your messages and the model's replies. /context opens the whole
-# context in your editor, so you can write a system prompt or change any
-# message yourself.
+# only your messages and the model's replies. /context opens the
+# conversation in your editor, so you can change any message yourself, and
+# /system sets a system prompt.
 #
 # Every mode is a file like this one: the file name is the mode name
 # (NAME.reppu.yaml -> /mode NAME), and everything the mode does is written
@@ -20,7 +20,7 @@ state:
 
 templates:
   system: ""
-  # The system message: your own from /context, or the one above.
+  # The system message: your own from /system, or the one above.
   system_message: '{{if has .state "system"}}{{.state.system}}{{else}}{{withMemory (tmpl "system")}}{{end}}'
 
 routines:
@@ -55,16 +55,51 @@ input:
 
 commands:
   - name: context
-    help: open the whole context in the editor
+    help: open the conversation in the editor (/system changes the system prompt)
     steps:
       - edit_messages:
           list: state.history
-          system: state.system
-          default_system: '{{withMemory (tmpl "system")}}'
+          show_system: '{{template "system_message" .}}'
       - if: "{{.edited}}"
         then:
           - save: true
-          - info: 'context saved: {{len .state.history}} messages{{if has .state "system"}}, your own system prompt{{end}}'
+          - info: "context saved: {{len .state.history}} messages"
+
+  - name: system
+    args: "[TEXT]"
+    help: set the system prompt; alone it opens it in the editor
+    options:
+      - {name: show, help: print the system prompt}
+      - {name: clear, help: remove the system prompt}
+    steps:
+      - set: {text: "{{trim .args}}"}
+      - if: '{{eq .text "show"}}'
+        then:
+          - set: {current: '{{trim (tmpl "system_message" .)}}'}
+          - if: "{{.current}}"
+            then:
+              - print: "{{.current}}{{\"\\n\"}}"
+            else:
+              - info: no system prompt (/system TEXT sets one)
+          - return: true
+      - if: '{{eq .text "clear"}}'
+        then:
+          - set: {state.system: ""}
+          - save: true
+          - info: system prompt removed
+          - return: true
+      - if: "{{.text}}"
+        then:
+          - set: {state.system: "{{.text}}"}
+          - save: true
+          - info: "system prompt set ({{len .text}} characters)"
+          - return: true
+      - set: {state.system: '{{template "system_message" .}}'}
+      - edit_text: {value: state.system, title: "The system prompt of this session, sent before the conversation"}
+      - if: "{{.edited}}"
+        then:
+          - save: true
+          - info: '{{if trim .state.system}}system prompt saved ({{len .state.system}} characters){{else}}system prompt removed{{end}}'
 
   - name: undo
     help: remove the last exchange

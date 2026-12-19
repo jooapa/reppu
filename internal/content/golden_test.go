@@ -347,12 +347,22 @@ func TestEditContext(t *testing.T) {
 	if err := s.Chat(ctx, "hi"); err != nil {
 		t.Fatal(err)
 	}
-	// The user writes a system prompt and changes the reply.
+	// The user sets a system prompt and changes the reply; /context shows
+	// the system prompt only as a note.
+	if err := s.do(ctx, "vanilla", "/system You are a cat."); err != nil {
+		t.Fatal(err)
+	}
+	var shown string
 	ui.editFunc = func(p string) error {
-		return os.WriteFile(p, []byte("=== system ===\nYou are a cat.\n\n=== user ===\nhi\n\n=== assistant ===\nmeow\n"), 0o600)
+		b, _ := os.ReadFile(p)
+		shown = string(b)
+		return os.WriteFile(p, []byte("=== user ===\nhi\n\n=== assistant ===\nmeow\n"), 0o600)
 	}
 	if err := s.ChatContext(); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(shown, "# System prompt (14 characters; /system shows and changes it): You are a cat.") || strings.Contains(shown, "=== system ===") {
+		t.Fatalf("context file:\n%s", shown)
 	}
 	if err := s.Chat(ctx, "again"); err != nil {
 		t.Fatal(err)
@@ -360,6 +370,15 @@ func TestEditContext(t *testing.T) {
 	m := fakeserver.Messages(srv.Last())
 	if len(m) != 4 || m[0]["content"] != "You are a cat." || m[2]["content"] != "meow" {
 		t.Fatalf("sent %v", m)
+	}
+	// A system part in /context is refused.
+	ui.editFunc = func(p string) error { return os.WriteFile(p, []byte("=== system ===\nx\n=== user ===\nhi\n"), 0o600) }
+	ui.choose = 'd'
+	if err := s.ChatContext(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ui.warns) == 0 || !strings.Contains(ui.warns[len(ui.warns)-1], "/system") {
+		t.Fatalf("warns %v", ui.warns)
 	}
 	// Chat mode keeps its own context.
 	chatModes[s] = "chat"

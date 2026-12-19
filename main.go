@@ -21,7 +21,11 @@ import (
 	"reppu/internal/term"
 )
 
-const version = "0.1.0"
+// version and commit are set by build.sh (-ldflags -X).
+var (
+	version = "0.1.0"
+	commit  = ""
+)
 
 const usage = `reppu: Reppu, pack it with your own modes: a minimal terminal app for local AI
 
@@ -83,7 +87,11 @@ func run(args []string) int {
 		return 0
 	}
 	if showVersion {
-		fmt.Println("reppu " + version)
+		if commit != "" {
+			fmt.Println("reppu " + version + " (" + commit + ")")
+		} else {
+			fmt.Println("reppu " + version)
+		}
 		return 0
 	}
 	nonInteractive := false

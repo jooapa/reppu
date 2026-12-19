@@ -26,17 +26,20 @@ files is Reppu's own (`internal/yaml`).
 2. Build and install Reppu (needs Go 1.26):
 
    ```
-   go build -trimpath -ldflags="-s -w" -o ~/.local/bin/reppu .
+   ./build.sh install
    ```
 
-   Make sure `~/.local/bin` is on your `PATH`.
+   This puts `reppu` in `~/.local/bin` (`PREFIX=/usr/local ./build.sh install`
+   for `/usr/local/bin`); make sure that folder is on your `PATH`.
+   `./build.sh` alone builds `./reppu`, and `GOOS`/`GOARCH` cross-compile.
+   Without the script: `go build -trimpath -ldflags="-s -w" -o reppu .`
 3. Run `reppu` in any folder. It connects to the server by itself; type a
    message, or `/` to see the commands.
 
 Reppu finds servers on this machine by itself; to give one a name or add a
 server elsewhere, see [Configuration](#configuration).
 
-**Tests:** `go test ./...`. Tests that need example chat, code, larp and
+**Tests:** `./build.sh test` (or `go test ./...`). Tests that need example chat, code, larp and
 story mode files run when `REPPU_MODES_DIR` points to a folder with them,
 and are skipped otherwise. Live tests against a running server:
 `REPPU_LIVE=1 go test ./live/...` (`REPPU_LIVE_URL` sets the server).

@@ -61,7 +61,7 @@ func TestScreenWriteErase(t *testing.T) {
 func TestNewKeys(t *testing.T) {
 	cases := map[string]KeyKind{
 		"\x1b[Z": KeyShiftTab, "\x1b[5~": KeyPgUp, "\x1b[6~": KeyPgDn, "\x1b[<64;3;4M": KeyWheelUp,
-		"\x1b[<65;3;4M": KeyWheelDown, "\x1b[<0;3;4M": KeyUnknown, "\x1b[13;2u": KeyAltEnter, "\n": KeyAltEnter,
+		"\x1b[<65;3;4M": KeyWheelDown, "\x1b[<0;3;4M": KeyMouseDown, "\x1b[<32;3;4M": KeyMouseDrag, "\x1b[<0;3;4m": KeyMouseUp, "\x1b[<2;3;4M": KeyUnknown, "\x1b[13;2u": KeyAltEnter, "\n": KeyAltEnter,
 		"\x1b[99;5u": KeyCtrlC, "\x1b[27u": KeyEsc, "\x1b[9;2u": KeyShiftTab, "\x02": KeyCtrlB, "\r": KeyEnter,
 	}
 	for in, want := range cases {

@@ -3,6 +3,7 @@ package term
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,6 +46,9 @@ const (
 	KeyPgDn
 	KeyWheelUp
 	KeyWheelDown
+	KeyMouseDown // left button pressed at X, Y (1-based cells)
+	KeyMouseDrag // moved with the left button held
+	KeyMouseUp   // left button released
 	KeyUnknown
 )
 
@@ -52,6 +56,7 @@ const (
 type Key struct {
 	Kind KeyKind
 	R    rune
+	X, Y int // mouse keys: the cell, counted from 1
 }
 
 // KeyParser decodes terminal input bytes into keys. Incomplete escape
@@ -248,15 +253,31 @@ func parseEscape(b []byte) (Key, int) {
 	return Key{Kind: KeyUnknown}, 1 + n
 }
 
-// mouseKey decodes an SGR mouse report ("64;10;5" + M): only the wheel
-// counts.
+// mouseKey decodes an SGR mouse report ("64;10;5" + M): the wheel, and
+// the left button for selecting text.
 func mouseKey(params string, final byte) Key {
-	b, _, _ := strings.Cut(params, ";")
-	switch b {
-	case "64":
+	f := strings.Split(params, ";")
+	if len(f) != 3 {
+		return Key{Kind: KeyUnknown}
+	}
+	b, err1 := strconv.Atoi(f[0])
+	x, err2 := strconv.Atoi(f[1])
+	y, err3 := strconv.Atoi(f[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return Key{Kind: KeyUnknown}
+	}
+	b &^= 4 | 8 | 16 // Shift, Alt, Ctrl
+	switch {
+	case b == 64:
 		return Key{Kind: KeyWheelUp}
-	case "65":
+	case b == 65:
 		return Key{Kind: KeyWheelDown}
+	case b == 0 && final == 'M':
+		return Key{Kind: KeyMouseDown, X: x, Y: y}
+	case b == 32 && final == 'M':
+		return Key{Kind: KeyMouseDrag, X: x, Y: y}
+	case b == 0 && final == 'm':
+		return Key{Kind: KeyMouseUp, X: x, Y: y}
 	}
 	return Key{Kind: KeyUnknown}
 }

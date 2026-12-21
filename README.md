@@ -150,6 +150,7 @@ sent when the reply ends.
 | Tab / Shift+Tab | next / previous mode (Tab completes when a menu is open) |
 | Ctrl+B | pick a running server from a menu (arrows, Enter, Esc) |
 | PgUp / PgDn, mouse wheel | scroll the conversation |
+| drag with the mouse | select conversation text; it is copied when you let go |
 | Esc or Ctrl+C | stop the current answer or command |
 | Ctrl+C | clear the input box; on an empty box press it twice to exit |
 | Ctrl+V | paste an image (or text) from the clipboard |
@@ -158,8 +159,11 @@ sent when the reply ends.
 | Up / Down | input history (kept in `~/.local/state/reppu/history`) |
 | Ctrl+A/E/U/K/W, Home/End | line editing |
 
-The mouse wheel needs mouse reporting, so to select text with the mouse hold
-Shift while you drag. Shift+Enter needs a terminal that tells it apart from
+Reppu selects text itself, because the terminal can't while the mouse wheel
+is in use. Dragging past the top or bottom scrolls, and any key clears the
+highlight. Copying uses `wl-copy`, `xclip` or `xsel` if one is installed,
+and also asks the terminal to copy (OSC 52). Shift+drag still gives you the
+terminal's own selection, which also works over the input box. Shift+Enter needs a terminal that tells it apart from
 Enter (kitty, ghostty, foot, WezTerm); Alt+Enter and Ctrl+J work everywhere.
 
 Each mode keeps its own conversation: switching modes shows that mode's

@@ -35,6 +35,9 @@ type Screen struct {
 	follow  bool // show the newest rows
 	top     int  // first row shown when not following
 	viewH   int  // rows of conversation in the last frame
+	allRows int  // wrapped rows of the conversation in the last frame
+	convW   int  // width the conversation was wrapped for
+	sel     selection
 	// input
 	ed         Editor
 	reading    bool // ReadInput is waiting
@@ -43,15 +46,17 @@ type Screen struct {
 	queued     []string
 	histLoaded bool
 	// status
-	st       Status
-	busy     string // what the model is doing ("thinking…"), "" when idle
-	genStart time.Time
-	firstTok time.Time
-	tokens   int
-	writing  bool // content (not thinking) has arrived
-	liveLbl  func() string
-	liveTail func() []string
-	last     string // stats of the last finished request or turn
+	st         Status
+	busy       string // what the model is doing ("thinking…"), "" when idle
+	genStart   time.Time
+	firstTok   time.Time
+	tokens     int
+	writing    bool // content (not thinking) has arrived
+	liveLbl    func() string
+	liveTail   func() []string
+	last       string // stats of the last finished request or turn
+	flash      string // a short note in the status bar ("copied …")
+	flashUntil time.Time
 
 	// terminal
 	started, stopped, suspended bool
@@ -131,8 +136,8 @@ func active() *Screen {
 }
 
 const (
-	enterSeq = "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[>1u\x1b[H\x1b[2J"
-	leaveSeq = "\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l"
+	enterSeq = "\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[>1u\x1b[H\x1b[2J"
+	leaveSeq = "\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l"
 )
 
 // Start switches to the alternate screen and starts reading keys.
@@ -287,6 +292,7 @@ func (s *Screen) write(str string) {
 		}
 	}
 	if over := len(s.lines) - maxLines; over > 0 {
+		s.sel = selection{}
 		s.lines = s.lines[over:]
 		s.curLine = max(0, s.curLine-over)
 	}
@@ -316,6 +322,7 @@ func (s *Screen) atLineStart() bool {
 func (s *Screen) Clear() {
 	s.mu.Lock()
 	s.lines, s.curLine, s.cr, s.follow = []*tline{{}}, 0, false, true
+	s.sel = selection{}
 	s.mu.Unlock()
 	s.dirty()
 }
@@ -559,7 +566,16 @@ func (s *Screen) deliverEOF() {
 func (s *Screen) handle(k Key) {
 	var after func()
 	s.mu.Lock()
+	switch k.Kind {
+	case KeyMouseDown, KeyMouseDrag, KeyMouseUp, KeyWheelUp, KeyWheelDown, KeyPgUp, KeyPgDn:
+	default:
+		if !s.sel.dragging {
+			s.sel = selection{} // a key press drops the highlight
+		}
+	}
 	switch {
+	case k.Kind == KeyMouseDown || k.Kind == KeyMouseDrag || k.Kind == KeyMouseUp:
+		after = s.mouse(k)
 	case s.scrollKey(k):
 	case s.q != nil && s.q.key:
 		s.answerKey(k)
@@ -591,6 +607,12 @@ func (s *Screen) scrollKey(k Key) bool {
 	default:
 		return false
 	}
+	s.scrollBy(step)
+	return true
+}
+
+// scrollBy moves the conversation view by step rows.
+func (s *Screen) scrollBy(step int) {
 	total := s.totalRows(s.Width())
 	maxTop := max(0, total-s.viewH)
 	if s.follow {
@@ -598,7 +620,6 @@ func (s *Screen) scrollKey(k Key) bool {
 	}
 	s.top = min(max(0, s.top+step), maxTop)
 	s.follow = s.top >= maxTop
-	return true
 }
 
 func (s *Screen) answerKey(k Key) {
@@ -746,6 +767,7 @@ func (s *Screen) inputKey(k Key) func() {
 		}
 	case ActClear:
 		s.lines, s.curLine, s.cr, s.follow = []*tline{{}}, 0, false, true
+		s.sel = selection{}
 	case ActPaste:
 		paste := s.Paste
 		if paste == nil {
@@ -793,6 +815,7 @@ func (s *Screen) drawLoop() {
 		case <-s.winch:
 			s.mu.Lock()
 			s.prev = nil
+			s.sel = selection{}
 			s.mu.Unlock()
 		case <-s.kick:
 			if d := time.Since(last); d < 16*time.Millisecond {
@@ -800,7 +823,7 @@ func (s *Screen) drawLoop() {
 			}
 		case <-tick.C:
 			s.mu.Lock()
-			animate := s.busy != "" || s.liveLbl != nil || !s.reading
+			animate := s.busy != "" || s.liveLbl != nil || !s.reading || s.flash != ""
 			s.mu.Unlock()
 			if !animate {
 				continue
@@ -961,7 +984,16 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 		s.top = maxTop
 		s.follow = true
 	}
+	s.allRows, s.convW = len(all), cw
 	view := all[s.top:min(len(all), s.top+viewH)]
+	if s.sel.on {
+		view = append([]string(nil), view...)
+		for i := range view {
+			if from, to, ok := s.sel.cols(s.top + i); ok {
+				view[i] = highlightCols(view[i], from, to)
+			}
+		}
+	}
 	rows = make([]string, 0, H)
 	rows = append(rows, s.topBar(W))
 	rows = append(rows, view...)
@@ -982,6 +1014,9 @@ func (s *Screen) frame(W, H int) (rows []string, curRow, curCol int, showCur boo
 func (s *Screen) statusLine(W int) string {
 	_, bg := ModeColor(s.st.Mode, s.st.ModeColor)
 	frame := spinner[int(time.Now().UnixMilli()/100)%len(spinner)]
+	if s.flash != "" && !time.Now().Before(s.flashUntil) {
+		s.flash = ""
+	}
 	var act string
 	switch {
 	case s.liveLbl != nil:
@@ -998,6 +1033,8 @@ func (s *Screen) statusLine(W int) string {
 				act += fmt.Sprintf(" · %.1f tok/s", float64(s.tokens)/d)
 			}
 		}
+	case s.flash != "" && time.Now().Before(s.flashUntil):
+		act = s.flash
 	case s.q != nil:
 		act = "waiting for your answer"
 	case !s.reading:

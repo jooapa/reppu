@@ -35,7 +35,7 @@ var defaultFS embed.FS
 // Reserved are the built-in commands of every mode; a mode may not take
 // them over, so a broken mode file can never lock the user out.
 var Reserved = []string{"help", "quit", "exit", "q", "mode", "modes", "new", "resume", "session", "memory", "remember",
-	"effort", "config", "backend", "model"}
+	"effort", "config", "backend", "model", "log"}
 
 // AgentActions are what an "agent:" step may call in an agent mode.
 var AgentActions = []string{"task", "context", "show", "undo", "diff", "compact", "allow", "deny", "sandbox"}

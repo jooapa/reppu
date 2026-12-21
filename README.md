@@ -230,7 +230,8 @@ everywhere.
 | `/config` | settings in the editor; editor, budget, output limit and think_display apply at once |
 | `/backend [NAME\|N]` | list the running servers, or switch and re-detect capabilities |
 | `/backend start\|stop [NAME]` | start a configured server (its `start` command) and connect; stop one Reppu started |
-| `/model [NAME\|N]` | list the server's models, or switch to one (for servers that serve several) |
+| `/model [NAME\|N\|stop]` | a menu of every model on all your servers, running or not: picking one starts its server if needed and releases the current one (`on_switch`); `stop` stops the current one |
+| `/log [NAME] [N] [follow]` | the server's log: the last N lines (40), or `follow` for new lines as they come, until Esc |
 
 **The shared verbs.** When a mode has one of these, it means the same
 thing everywhere:
@@ -429,7 +430,7 @@ warning. Example user config:
   "backends": {
     "local":  {"url": "http://127.0.0.1:8080/v1", "model": "auto",
                "start": "llama-server -m ~/models/model.gguf --port 8080",
-               "on_exit": "stop"},
+               "on_exit": "stop", "on_switch": "stop"},
     "ollama": {"url": "http://127.0.0.1:11434/v1", "model": "llama3.2",
                "effort": false, "tools": true, "context": 131072}
   },
@@ -475,6 +476,26 @@ it if Reppu started it (also `/backend stop`), and `sleep` sends
 `POST /sleep` to servers that can free their memory that way. Only your own
 config can set `start` and `on_exit`, never a project's. `start_hint` is
 just text: shown in the error when the server cannot be reached.
+
+**Switching models.** Ctrl+B is the menu of servers; `/model` is the menu
+of models: every model of every running server, and the servers you can
+start, by their model. When you switch, `on_switch` says what happens to
+the model you leave: `stop` (the default) stops its server if Reppu started
+it and otherwise asks it to sleep (`POST /sleep`; servers without it keep
+running, as Reppu stops only what it started), `sleep` always asks it to
+sleep, and `keep` leaves it alone. When the new model's server has to
+start, the old one is released first, so the two do not fight over GPU
+memory. `/model stop` (or "stop" in either menu) frees the current model
+the same way.
+
+**Server logs.** `/log` shows the current server's log, and `/log follow`
+keeps showing new lines until Esc. For a server Reppu started it is the
+output file above. For one started elsewhere, Reppu looks at the process
+that listens on the backend's port: the file its output goes to, or the
+systemd journal of its service (like Ollama's). A server that writes to a
+terminal has no log Reppu can read; then start it from Reppu, or point
+`"log": "/path/to/file"` at its log file. Escape sequences in the log are
+removed before it is shown.
 
 Backend capabilities (`effort`, `tools`) may be `true`, `false` or
 `"probe"` (the default for new backends: detected once and cached in
@@ -599,15 +620,16 @@ Files reppu keeps:
   (`TCIFLUSH`), so type-ahead cannot answer it.
 - **Project config cannot loosen safety:** `.reppu/config.json` may not add
   to `allow`, remove from `always_ask`, disable the sandbox, enable network,
-  disable backups, add/redirect backends, set a backend's `start` command
-  or `on_exit`, or set the editor or modes folder.
+  disable backups, add/redirect backends, set a backend's `start` command,
+  `on_exit`, `on_switch` or `log`, or set the editor or modes folder.
 - **Network:** reppu itself only dials the host:port of configured backends
   and, to find running servers, ports on this machine that you (or a known AI
   server) listen on: one `GET /v1/models` each, at the start (unless `--backend` is given), for Ctrl+B,
   `/backend` and for an unknown `--backend` name (enforced in its HTTP dialer, no proxies). Beyond that it
   makes only the requests you ask for: `reppu mode add URL` (or `/mode add
-  URL`) downloads that one file, and `on_exit: sleep` posts `/sleep` to the
-  backend. No telemetry, no update checks.
+  URL`) downloads that one file, `/model` asks each running server for its
+  models, and `on_exit`/`on_switch` may post `/sleep` to a backend. No
+  telemetry, no update checks.
 - **Starting servers:** Reppu runs a backend's `start` command only from your
   own config and only after you choose it in the menu or answer yes.
 - **Undo:** every write and edit is backed up first; `/undo` restores and

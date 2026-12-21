@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"reppu/internal/config"
+	"reppu/internal/discover"
 )
 
 func TestStartAndStopServer(t *testing.T) {
@@ -79,17 +81,65 @@ func TestSleepServer(t *testing.T) {
 
 func TestModelCommand(t *testing.T) {
 	h := newHarness(t, hopt{})
+	stubServers(t, []discover.Server{{Name: "fake", Kind: "fake", Model: "fake-model"}})
+	h.cfg.Backends["other"] = config.Backend{URL: "http://127.0.0.1:1/v1", Model: "big-model", Start: "true"}
 	if err := h.app.modelCommand(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h.output(), "1  fake-model") {
-		t.Fatalf("list: %s", h.output())
+	out := h.output()
+	for _, want := range []string{"1  fake-model  fake · 32K context  (current)", "2  big-model   other · not running · starts with: true"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("list lacks %q:\n%s", want, out)
+		}
 	}
-	if err := h.app.modelCommand(context.Background(), "1"); err != nil {
+	if err := h.app.modelCommand(context.Background(), "1"); err != nil { // the current one: nothing to do
 		t.Fatal(err)
 	}
 	if err := h.app.modelCommand(context.Background(), "nope"); err == nil || !strings.Contains(err.Error(), "no model") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestSwitchReleasesOld(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		h := newHarness(t, hopt{})
+		a := config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "exec sleep 60", OnExit: "stop"}
+		if keep {
+			a.OnSwitch = "keep"
+		}
+		h.cfg.Backends["a"] = a
+		h.cfg.Backends["b"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "exec sleep 60", OnExit: "stop"}
+		if err := h.app.startAndConnect(context.Background(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.app.switchTo(context.Background(), modelChoice{backend: "b"}); err != nil {
+			t.Fatal(err)
+		}
+		if h.app.BackendName != "b" || h.app.started["b"] == nil {
+			t.Fatalf("not on b: %s", h.app.BackendName)
+		}
+		if running := h.app.started["a"].running(); running != keep {
+			t.Fatalf("keep=%v: a running=%v", keep, running)
+		}
+		h.app.serverOnExit()
+	}
+}
+
+func TestStopCurrent(t *testing.T) {
+	h := newHarness(t, hopt{})
+	// Not started by Reppu and no /sleep (the fake server answers 404).
+	if err := h.app.stopCurrent(context.Background()); err == nil || !strings.Contains(err.Error(), "did not start") {
+		t.Fatalf("err %v", err)
+	}
+	h.cfg.Backends["s"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "exec sleep 60"}
+	if err := h.app.startAndConnect(context.Background(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.app.stopCurrent(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if h.app.started["s"].running() || h.app.Client != nil {
+		t.Fatal("still running or connected")
 	}
 }
 
@@ -105,4 +155,33 @@ func TestContextWarning(t *testing.T) {
 	if c := strings.Count(h.output(), "context is"); c != 1 {
 		t.Fatalf("warnings: %d\n%s", c, h.output())
 	}
+}
+
+func TestLogCommand(t *testing.T) {
+	h := newHarness(t, hopt{})
+	h.cfg.Backends["srv"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse,
+		Start: "echo first; echo second; exec sleep 60", OnExit: "stop"}
+	if err := h.app.startAndConnect(context.Background(), "srv"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if err := h.app.logCommand(context.Background(), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.output(); !strings.Contains(out, "log of srv") || !strings.Contains(out, "second") || strings.Contains(out, "first\n") {
+		t.Fatalf("output:\n%s", out)
+	}
+	// A configured log file, for a server Reppu did not start.
+	lf := filepath.Join(t.TempDir(), "fake.log")
+	os.WriteFile(lf, []byte("from the file\n"), 0o600)
+	b := h.cfg.Backends["fake"]
+	b.Log = lf
+	h.cfg.Backends["fake"] = b
+	if err := h.app.logCommand(context.Background(), "fake"); err != nil || !strings.Contains(h.output(), "from the file") {
+		t.Fatalf("configured log: %v\n%s", err, h.output())
+	}
+	if err := h.app.logCommand(context.Background(), "nosuch"); err == nil {
+		t.Fatal("unknown backend accepted")
+	}
+	h.app.serverOnExit()
 }

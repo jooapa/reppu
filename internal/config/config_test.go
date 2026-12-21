@@ -130,7 +130,7 @@ func TestProjectCannotSetStart(t *testing.T) {
 	if b := cfg.Backends["local"]; b.Start != "" || b.OnExit != "" {
 		t.Fatalf("project set start/on_exit: %+v", b)
 	}
-	if !strings.Contains(strings.Join(w, "\n"), "may not set start") {
+	if !strings.Contains(strings.Join(w, "\n"), "may not set start, on_exit, on_switch or log") {
 		t.Fatalf("no warning: %v", w)
 	}
 	cfg = Default()

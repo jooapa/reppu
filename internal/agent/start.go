@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +84,10 @@ func (app *App) offerStart(c context.Context) bool {
 // startAndConnect starts a backend's server, waits until it answers and
 // connects to it.
 func (app *App) startAndConnect(c context.Context, name string) error {
+	// The server about to start gets the memory: release the current one.
+	if app.Client != nil && app.BackendName != "" && app.BackendName != name {
+		app.release(app.BackendName, "switch")
+	}
 	if err := app.startServer(c, name); err != nil {
 		app.UI.Error(err.Error())
 		return err
@@ -215,21 +218,6 @@ func (app *App) serverOnExit() {
 				sleepServer(app.Cfg.Backends[n].URL)
 			}
 		}
-	}
-}
-
-// sleepServer asks a server to free its memory (POST /sleep, as Extensa
-// has); servers without it just answer 404.
-func sleepServer(baseURL string) {
-	u := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1") + "/sleep"
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return
-	}
-	if resp, err := http.DefaultClient.Do(req); err == nil {
-		resp.Body.Close()
 	}
 }
 

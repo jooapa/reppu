@@ -861,7 +861,8 @@ const helpText = `Everywhere:
   /config                        settings, in the editor
   /backend [NAME|N]              list the running servers, or switch
   /backend start|stop [NAME]     start a configured server (its "start" command); stop one Reppu started
-  /model [NAME|N]                list the server's models, or switch to one`
+  /model [NAME|N|stop]           pick a model from all your servers (starts its server); stop frees the current one
+  /log [NAME] [N] [follow]       the server's log: last N lines (40), or follow it live until Esc`
 
 const helpTail = `Type / for a command menu, @path to attach a file or image (Tab completes, Esc closes),
 Ctrl+V to paste an image or text.`
@@ -930,6 +931,8 @@ func (app *App) command(c context.Context, line string) (bool, error) {
 		return true, app.backendCommand(c, arg)
 	case "model":
 		return true, app.modelCommand(c, arg)
+	case "log":
+		return true, app.logCommand(c, arg)
 	case "effort":
 		e := config.NormalizeEffort(arg)
 		if e == "auto" && !app.mode().Agent {

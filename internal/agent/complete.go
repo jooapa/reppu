@@ -35,7 +35,8 @@ var commandSpecs = []cmdSpec{
 	{name: "effort", args: "LEVEL", desc: "thinking effort", opts: []string{"off", "low", "high", "xhigh", "auto"}},
 	{name: "config", desc: "settings, in the editor"},
 	{name: "backend", args: "[NAME|N|start|stop]", desc: "list running servers, switch, or start/stop a configured one"},
-	{name: "model", args: "[NAME|N]", desc: "list the server's models, or switch to one"},
+	{name: "model", args: "[NAME|N|stop]", desc: "pick a model from all your servers (starts its server); stop frees the current one", opts: []string{"stop"}},
+	{name: "log", args: "[NAME] [N] [follow]", desc: "show the server's log, or follow it live", opts: []string{"follow"}},
 	{name: "quit", desc: "exit (also Ctrl+D)"},
 }
 
@@ -46,6 +47,8 @@ var optionDesc = map[string]string{
 	"effort auto":   "pick low or high per message (code modes)",
 	"mode edit":     "edit a mode file (NAME, or the current mode)",
 	"mode add":      "install a mode file from a path or URL",
+	"log follow":    "show new lines as they come, until Esc",
+	"model stop":    "stop the current model's server (or let it sleep) to free memory",
 	"session title": "rename this session", "session del": "delete a saved session (number from /resume)",
 }
 

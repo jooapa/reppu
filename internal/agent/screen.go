@@ -162,7 +162,18 @@ func (app *App) serverPicker(c context.Context) {
 		for _, n := range offline {
 			items = append(items, term.Completion{Text: n, Desc: "not running · Enter starts it: " + clipRunes(app.Cfg.Backends[n].Start, 50)})
 		}
+		stopAt := -1
+		if app.Client != nil {
+			stopAt = len(items)
+			items = append(items, term.Completion{Text: "stop", Desc: "stop " + cur + " and free its memory"})
+		}
 		n := app.Screen.Choose("server:", items, sel)
+		if n >= 0 && n == stopAt {
+			if err := app.stopCurrent(c); err != nil {
+				app.UI.Error(err.Error())
+			}
+			return
+		}
 		if n >= len(app.servers) {
 			_ = app.startAndConnect(c, offline[n-len(app.servers)])
 			return

@@ -77,6 +77,14 @@ type Backend struct {
 	// default), stop (only a server Reppu started) or sleep (POST /sleep,
 	// for servers that can free their memory).
 	OnExit string `json:"on_exit"`
+	// OnSwitch is what happens to the server when Reppu switches to another
+	// one: stop (the default: stop it if Reppu started it, else ask it to
+	// sleep), sleep (POST /sleep) or keep.
+	OnSwitch string `json:"on_switch"`
+	// Log is the server's log file, for /log when Reppu did not start the
+	// server and cannot find its log by itself. Only the user config may
+	// set it.
+	Log string `json:"log"`
 }
 
 // Approval holds the command approval and sandbox policy.
@@ -153,7 +161,7 @@ var knownTop = map[string]bool{
 }
 var knownApproval = map[string]bool{"allow": true, "always_ask": true, "sandbox": true, "network_in_commands": true}
 var knownBackend = map[string]bool{"url": true, "model": true, "effort": true, "tools": true, "context": true, "start_hint": true,
-	"start": true, "on_exit": true}
+	"start": true, "on_exit": true, "on_switch": true, "log": true}
 
 // unknownKeys returns warnings for keys reppu does not know.
 func unknownKeys(src string, data []byte) []string {
@@ -250,10 +258,12 @@ func (c *Config) Validate() error {
 		if b.Model == "" {
 			return fmt.Errorf("backends.%s.model is empty (use \"auto\" to pick the first model)", name)
 		}
-		switch b.OnExit {
-		case "", "keep", "stop", "sleep":
-		default:
-			return fmt.Errorf("backends.%s.on_exit must be keep, stop or sleep, got %q", name, b.OnExit)
+		for key, v := range map[string]string{"on_exit": b.OnExit, "on_switch": b.OnSwitch} {
+			switch v {
+			case "", "keep", "stop", "sleep":
+			default:
+				return fmt.Errorf("backends.%s.%s must be keep, stop or sleep, got %q", name, key, v)
+			}
 		}
 	}
 	if c.BudgetTokens < 1000 {
@@ -400,10 +410,10 @@ func ApplyProject(cfg *Config, data []byte) ([]string, error) {
 			w = append(w, fmt.Sprintf("project config may not change the url of backend %q (ignored)", name))
 		}
 		// start runs a program: only the user decides what that is.
-		if ob.Start != b.Start || ob.OnExit != b.OnExit {
-			b.Start, b.OnExit = ob.Start, ob.OnExit
+		if ob.Start != b.Start || ob.OnExit != b.OnExit || ob.OnSwitch != b.OnSwitch || ob.Log != b.Log {
+			b.Start, b.OnExit, b.OnSwitch, b.Log = ob.Start, ob.OnExit, ob.OnSwitch, ob.Log
 			cfg.Backends[name] = b
-			w = append(w, fmt.Sprintf("project config may not set start or on_exit of backend %q (ignored)", name))
+			w = append(w, fmt.Sprintf("project config may not set start, on_exit, on_switch or log of backend %q (ignored)", name))
 		}
 	}
 	return w, nil

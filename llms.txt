@@ -1,0 +1,26 @@
+# Reppu
+
+> Reppu is a full-screen terminal chat for local AI servers (llama-server, Ollama, KoboldCpp, LM Studio, vLLM, or any OpenAI-compatible server). It is one Go binary with zero dependencies. It finds running servers by itself, and can start, switch, stop and keep servers, and show their logs. Out of the box it is a plain chat ("vanilla" mode); everything else (a coding agent, a story writer, a roleplay partner) is a mode: one YAML file (`NAME.reppu.yaml`) with prompts and commands written as steps.
+
+Key facts:
+
+- Build with `./build.sh install` (Go 1.26). Runs on Linux and macOS; Windows through WSL.
+- User config: `~/.config/reppu/config.json`. Modes: `~/.config/reppu/modes/`. Per-project data: `.reppu/` in the project folder.
+- Built-in commands (`/help`, `/mode`, `/new`, `/resume`, `/model`, `/backend`, `/log`, `/effort`, `/memory`, `/config`, `/quit`) work in every mode, and no mode can replace them.
+- A backend with a `start` command can be started by Reppu. `on_exit` and `on_switch` (`stop`, `keep` or `sleep`) set what happens to it on quit and on model switch. Reppu never kills a server it didn't start.
+- Mode files are checked when they load: unknown keys and broken templates are errors with a line number. `reppu mode check FILE` checks a file without installing it.
+- The coding agent's safety (path rules, command approval, Landlock sandbox, git guard, backups) is in Go, not in mode files.
+
+## Docs
+
+- [README](README.md): overview, install, keys, commands, a short mode example
+- [Using Reppu](docs/usage.md): options, the screen and keys, files and images, sessions, all commands
+- [Servers](docs/servers.md): finding, starting, keeping, switching and stopping servers; logs
+- [Modes](docs/modes.md): installing modes and the full step, data and function reference for writing them
+- [Configuration](docs/configuration.md): every setting and the files Reppu keeps
+
+## Optional
+
+- [Safety model](docs/safety.md): the coding agent's path, command, sandbox and git rules in detail
+- [Context engine](docs/context.md): how the coding agent builds and trims its prompt
+- [Vanilla mode](internal/modes/defaults/vanilla.reppu.yaml): the built-in mode, a complete working example of a mode file

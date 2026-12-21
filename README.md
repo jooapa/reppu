@@ -11,6 +11,9 @@ Out of the box it is a plain chat. Anything more (a coding agent, a story
 writer, a roleplay partner) is a **mode**: one YAML file you write or
 install.
 
+This README is the short version; [docs/](docs/README.md) explains
+everything in full.
+
 ## Install
 
 Needs Go 1.26. Runs on Linux and macOS (on Windows, use WSL).
@@ -78,6 +81,8 @@ These work in every mode:
 | `/config` | open the settings |
 | `/quit` | quit |
 
+All commands and keys: [docs/usage.md](docs/usage.md).
+
 Most modes also have `/context` (edit what the model sees), `/retry`,
 `/undo` and `/show`. A mode's own commands appear in its color in the `/`
 menu.
@@ -111,7 +116,7 @@ To change what happens, set these on a backend:
 - `on_switch`: what switching models does, with the same values.
 
 A server Reppu didn't start is never killed; it is only asked to sleep
-(`POST /sleep`), if it supports that.
+(`POST /sleep`), if it supports that. More in [docs/servers.md](docs/servers.md).
 
 ## Modes
 
@@ -186,7 +191,8 @@ plus Go's own (`eq`, `len`, `index`, `printf`, …).
 
 Unknown keys and broken templates are reported when the file loads, with
 the line. `reppu mode check` does the same. A mode can't replace the
-built-in commands, and steps can't touch files outside the project.
+built-in commands, and steps can't touch files outside the project. The
+full reference is in [docs/modes.md](docs/modes.md#writing-a-mode).
 
 ## Configuration
 
@@ -226,6 +232,8 @@ commands.
 | `context` | the context size, if the server doesn't report it |
 | `effort`, `tools` | `true`, `false` or `"probe"` (the default: detect) |
 
+Every setting is explained in [docs/configuration.md](docs/configuration.md).
+
 ## Safety
 
 The coding agent asks before anything risky:
@@ -241,6 +249,8 @@ The coding agent asks before anything risky:
   model, and commands get an environment without secrets.
 - **Network:** Reppu only talks to your AI servers, plus a mode URL you
   install. There's no telemetry and no update check.
+
+All the details are in [docs/safety.md](docs/safety.md).
 
 ## Files
 

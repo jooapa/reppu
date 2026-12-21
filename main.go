@@ -59,6 +59,9 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] == "__sandbox" {
 		return safety.SandboxMain(args[1:])
 	}
+	if len(args) > 0 && args[0] == "__keeper" {
+		return agent.KeeperMain(args[1:])
+	}
 	if len(args) > 0 && args[0] == "mode" {
 		return modeMain(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	}

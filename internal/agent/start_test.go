@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -195,5 +196,75 @@ func TestExitStopsStartedServerByDefault(t *testing.T) {
 	h.app.serverOnExit() // no on_exit set: stop
 	if h.app.started["d"].running() {
 		t.Fatal("a server Reppu started outlived it")
+	}
+}
+
+func waitGone(t *testing.T, pid int) {
+	t.Helper()
+	for i := 0; i < 150; i++ {
+		if !alive(pid) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("pid %d still running", pid)
+}
+
+func TestKeepAndAdoptServer(t *testing.T) {
+	h := newHarness(t, hopt{})
+	h.cfg.Backends["k"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "echo hello from k; exec sleep 60"}
+	if err := h.app.startAndConnect(context.Background(), "k"); err != nil {
+		t.Fatal(err)
+	}
+	pid := h.app.started["k"].pid
+	if pid <= 0 {
+		t.Fatal("no server pid")
+	}
+	h.app.keep = map[string]bool{"k": true}
+	h.app.serverOnExit()
+	time.Sleep(300 * time.Millisecond)
+	if !alive(pid) {
+		t.Fatal("the kept server stopped")
+	}
+	// The next reppu takes it over: log, stop and all.
+	h.app.started, h.app.keep, h.app.exited = nil, nil, false
+	h.app.adoptServers()
+	s := h.app.started["k"]
+	if s == nil || !s.adopted || s.pid != pid || !s.running() {
+		t.Fatalf("not adopted: %+v", s)
+	}
+	if _, err := os.Stat(h.app.keptFile("k")); !os.IsNotExist(err) {
+		t.Fatal("the record of the kept server was not removed")
+	}
+	if err := h.app.logCommand(context.Background(), "k"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.output(); !strings.Contains(out, "hello from k") {
+		t.Fatalf("log of the adopted server:\n%s", out)
+	}
+	h.app.serverOnExit() // not kept this time: stopped
+	waitGone(t, pid)
+}
+
+func TestServerStopsWhenReppuDies(t *testing.T) {
+	h := newHarness(t, hopt{})
+	h.cfg.Backends["d"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "exec sleep 60"}
+	if err := h.app.startAndConnect(context.Background(), "d"); err != nil {
+		t.Fatal(err)
+	}
+	pid := h.app.started["d"].pid
+	h.app.started["d"].ctl.Close() // what the kernel does when Reppu dies
+	waitGone(t, pid)
+}
+
+func TestStaleKeptRecordIgnored(t *testing.T) {
+	h := newHarness(t, hopt{})
+	h.cfg.Backends["x"] = config.Backend{URL: h.srv.BaseURL(), Start: "true"}
+	os.MkdirAll(h.app.serversDir(), 0o700)
+	// The pid exists (this test) but its start time does not match.
+	os.WriteFile(h.app.keptFile("x"), []byte(fmt.Sprintf(`{"pid":%d,"pgid":%d,"start_time":"1"}`, os.Getpid(), os.Getpid())), 0o600)
+	h.app.adoptServers()
+	if h.app.started["x"] != nil {
+		t.Fatal("adopted a process that is not the server")
 	}
 }

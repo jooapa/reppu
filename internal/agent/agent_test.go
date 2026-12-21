@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "__sandbox" {
 		os.Exit(safety.SandboxMain(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "__keeper" {
+		os.Exit(KeeperMain(os.Args[2:]))
+	}
 	os.Exit(m.Run())
 }
 

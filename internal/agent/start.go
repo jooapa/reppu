@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -19,11 +18,16 @@ import (
 // startWait is how long Reppu waits for a started server to answer.
 var startWait = 10 * time.Minute
 
-// startedServer is a server process Reppu started.
+// startedServer is a server Reppu started (or adopted: one a previous
+// Reppu kept running). A keeper process watches it and stops it when Reppu
+// goes away, unless Reppu tells it to keep the server.
 type startedServer struct {
-	cmd  *exec.Cmd
-	done chan struct{} // closed when the process exits
-	log  string
+	pid, pgid int           // the server (sh running the start command) and its process group
+	ctl       *os.File      // the keeper's control pipe: "k" keeps the server, closing stops it
+	done      chan struct{} // closed when the server exits
+	log       string
+	command   string
+	adopted   bool
 }
 
 func (s *startedServer) running() bool {
@@ -103,8 +107,8 @@ func (app *App) startAndConnect(c context.Context, name string) error {
 	return nil
 }
 
-// startServer runs a backend's start command in its own session (so it
-// outlives a closed terminal unless on_exit says otherwise) and waits until
+// startServer runs a backend's start command through a keeper (so it
+// stops with Reppu unless kept; see keeper.go) and waits until
 // the server lists its models.
 func (app *App) startServer(c context.Context, name string) error {
 	b, ok := app.Cfg.Backends[name]
@@ -124,28 +128,10 @@ func (app *App) startServer(c context.Context, name string) error {
 			return err
 		}
 		logPath := filepath.Join(dir, name+".log")
-		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
+		var err error
+		if s, err = app.spawnServer(name, b.Start, logPath); err != nil {
 			return err
 		}
-		cmd := exec.Command("sh", "-c", b.Start)
-		cmd.Stdout, cmd.Stderr = f, f
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if app.leavePolicy(name, "exit") == "stop" {
-			// If Reppu dies without cleaning up (kill -9, a crash), the
-			// kernel stops the server too (Linux).
-			setParentDeathSignal(cmd.SysProcAttr)
-		}
-		if err := cmd.Start(); err != nil {
-			f.Close()
-			return fmt.Errorf("could not start %s: %v", name, err)
-		}
-		f.Close()
-		s = &startedServer{cmd: cmd, done: make(chan struct{}), log: logPath}
-		go func() {
-			_ = cmd.Wait()
-			close(s.done)
-		}()
 		app.started[name] = s
 		app.Sess.Log("server_start", map[string]string{"backend": name, "command": b.Start})
 	}
@@ -186,14 +172,14 @@ func (app *App) stopServer(name string, grace time.Duration) bool {
 	if s == nil || !s.running() {
 		return false
 	}
-	pid := s.cmd.Process.Pid
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	_ = syscall.Kill(-s.pgid, syscall.SIGTERM)
 	select {
 	case <-s.done:
 	case <-time.After(grace):
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = syscall.Kill(-s.pgid, syscall.SIGKILL)
 		<-s.done
 	}
+	s.ctl.Close() // the keeper has nothing left to watch
 	app.Sess.Log("server_stop", map[string]string{"backend": name})
 	return true
 }
@@ -213,6 +199,14 @@ func (app *App) serverOnExit() {
 	}
 	for n := range names {
 		how := app.leavePolicy(n, "exit")
+		if s := app.started[n]; s != nil && s.running() && (how == "keep" || app.keep[n]) {
+			if err := app.keepServer(n); err != nil {
+				fmt.Fprintf(os.Stderr, "reppu: could not keep %s: %v\n", n, err)
+			} else if !app.NonInteractive {
+				fmt.Fprintf(os.Stderr, "reppu: %s keeps running (log: %s); the next reppu connects to it\n", n, s.log)
+			}
+			continue
+		}
 		if how == "keep" {
 			continue
 		}

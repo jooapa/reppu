@@ -84,7 +84,9 @@ type App struct {
 	used    map[string]bool           // backends connected this run (on_exit: sleep)
 	exited  bool                      // serverOnExit ran
 
-	ctxWarned bool // warned that the context is nearly full
+	ctxWarned bool            // warned that the context is nearly full
+	keep      map[string]bool // servers to keep running after exit (asked on exit)
+	self      string          // the reppu binary (sandbox, server keeper)
 
 	// /resume menu cache (completion asks once per line)
 	effortFlag  string // --effort for this run
@@ -197,6 +199,7 @@ func NewApp(o Options) (*App, error) {
 	if self == "" {
 		self, _ = os.Executable()
 	}
+	app.self = self
 	app.Env = &tools.Env{
 		Paths: pp, Backups: app.Backups, Files: tools.NewFileTable(), Approver: app.UI,
 		Policy:         app.policy(),
@@ -754,6 +757,7 @@ func (app *App) Run(base context.Context, initial string) int {
 			app.showHistory()
 		}
 	}
+	app.adoptServers() // servers a previous reppu kept running
 	app.autoConnect(base)
 	if initial != "" {
 		if app.Screen != nil {
@@ -785,14 +789,19 @@ func (app *App) Run(base context.Context, initial string) int {
 			if app.In.TTY && app.Screen == nil {
 				app.UI.Out.Println("")
 			}
+			app.askKeepServers()
 			return 0
 		}
 		if errors.Is(err, term.ErrInterrupt) {
 			if time.Since(app.lastInterrupt) < 2*time.Second {
-				return 0
+				return 0 // the quick way out: servers Reppu started stop
 			}
 			app.lastInterrupt = time.Now()
-			app.UI.Info("press Ctrl+C again to exit (or Ctrl+D, /quit)")
+			if s := app.stoppable(); len(s) > 0 {
+				app.UI.Info("press Ctrl+C again to exit and stop " + strings.Join(s, ", ") + " (Ctrl+D or /quit asks whether to keep it running)")
+			} else {
+				app.UI.Info("press Ctrl+C again to exit (or Ctrl+D, /quit)")
+			}
 			continue
 		}
 		if err != nil {
@@ -804,6 +813,7 @@ func (app *App) Run(base context.Context, initial string) int {
 			app.UI.Error(err.Error())
 		}
 		if !cont {
+			app.askKeepServers()
 			return 0
 		}
 	}

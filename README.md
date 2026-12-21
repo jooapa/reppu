@@ -474,12 +474,18 @@ server lists its models (the spinner shows the time; Esc stops waiting
 and leaves it starting) and connects. The output goes to
 `~/.local/state/reppu/servers/NAME.log`, and the last lines are shown if the
 command fails. `/backend start [NAME]` starts one by hand. The server runs
-in its own session. `on_exit` says what happens when Reppu exits: `stop`
-(the default) stops a server Reppu started, also when Reppu is killed or
-crashes (on Linux the kernel stops it with Reppu) or the terminal is
-closed, and asks any other server to sleep; `sleep` sends `POST /sleep` to
-servers that can free their memory that way; `keep` leaves the server
-running. Only your own
+in its own session, watched by a small `reppu __keeper` process that stops
+it when Reppu goes away, also when Reppu is killed, crashes or its terminal
+is closed. When you quit with Ctrl+D or `/quit`, Reppu asks for each server
+it started: **stop** (the default) or **keep** it running. Pressing Ctrl+C
+twice quits without asking and stops it. A kept server is picked up by the
+next Reppu as if it had started it: it connects at once, and `/log`,
+`/model stop` and switching work as before; quitting that Reppu asks again.
+
+`on_exit` sets what happens without asking: `stop` (the default: stop a
+server Reppu started, and ask any other server to sleep), `sleep`
+(`POST /sleep`, for servers that can free their memory that way) or `keep`
+(leave it running, no question). Only your own
 config can set `start` and `on_exit`, never a project's. `start_hint` is
 just text: shown in the error when the server cannot be reached.
 

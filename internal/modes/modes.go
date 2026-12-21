@@ -35,7 +35,7 @@ var defaultFS embed.FS
 // Reserved are the built-in commands of every mode; a mode may not take
 // them over, so a broken mode file can never lock the user out.
 var Reserved = []string{"help", "quit", "exit", "q", "mode", "modes", "new", "resume", "session", "memory", "remember",
-	"effort", "config", "backend"}
+	"effort", "config", "backend", "model"}
 
 // AgentActions are what an "agent:" step may call in an agent mode.
 var AgentActions = []string{"task", "context", "show", "undo", "diff", "compact", "allow", "deny", "sandbox"}
@@ -177,7 +177,7 @@ func (m *Mode) check() error {
 	if !nameRe.MatchString(m.Name) {
 		return fmt.Errorf("mode name %q: use lowercase letters, digits, - and _", m.Name)
 	}
-	if slices.Contains([]string{"edit", "reload", "list"}, m.Name) {
+	if slices.Contains([]string{"edit", "reload", "list", "add"}, m.Name) {
 		return fmt.Errorf("mode name %q is reserved", m.Name)
 	}
 	if m.Temperature != nil && (*m.Temperature < 0 || *m.Temperature > 2) {

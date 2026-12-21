@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"reppu/internal/config"
 	"reppu/internal/discover"
 	"reppu/internal/llm"
+	"reppu/internal/term"
 	"reppu/internal/tools"
 )
 
@@ -94,6 +96,9 @@ func (app *App) backendCommand(c context.Context, arg string) error {
 		app.serverPicker(c)
 		return nil
 	}
+	if sub, rest, _ := strings.Cut(arg, " "); sub == "start" || sub == "stop" {
+		return app.backendStartStop(c, sub, strings.TrimSpace(rest))
+	}
 	if arg == "" {
 		app.servers = AddRunning(c, app.Cfg)
 		if len(app.servers) == 0 {
@@ -121,6 +126,9 @@ func (app *App) backendCommand(c context.Context, arg string) error {
 	old := app.BackendName
 	if err := app.Connect(c, arg); err != nil {
 		app.BackendName = old
+		if app.offerStartFor(c, arg, err) {
+			return nil
+		}
 		return err
 	}
 	caps := app.Caps()
@@ -153,4 +161,81 @@ func (app *App) fitBudget(serverContext int) {
 	}
 	app.Agent.Eng.Budget = budget
 	app.Content.Set.Budget = budget
+}
+
+// modelCommand is /model: list the server's models, or switch to one (for
+// servers that serve several).
+func (app *App) modelCommand(c context.Context, arg string) error {
+	if app.Client == nil {
+		return errors.New("not connected to a server (Ctrl+B or /backend)")
+	}
+	list, err := app.Client.Models(c)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return errors.New(app.BackendName + " lists no models")
+	}
+	cur := app.Client.Model
+	desc := func(m llm.ModelInfo) string {
+		var parts []string
+		if m.OwnedBy != "" {
+			parts = append(parts, m.OwnedBy)
+		}
+		if n := m.Context(); n > 0 {
+			parts = append(parts, fmt.Sprintf("%dK context", n/1024))
+		}
+		d := strings.Join(parts, " · ")
+		if m.ID == cur {
+			d += "  (current)"
+		}
+		return d
+	}
+	pick := ""
+	switch {
+	case arg != "":
+		for i, m := range list {
+			if m.ID == arg || strconv.Itoa(i+1) == arg {
+				pick = m.ID
+			}
+		}
+		if pick == "" {
+			return fmt.Errorf("%s has no model %q (/model lists them)", app.BackendName, arg)
+		}
+	case app.Screen != nil:
+		items := make([]term.Completion, len(list))
+		sel := 0
+		for i, m := range list {
+			items[i] = term.Completion{Text: m.ID, Desc: desc(m)}
+			if m.ID == cur {
+				sel = i
+			}
+		}
+		n := app.Screen.Choose("model:", items, sel)
+		if n < 0 {
+			return nil
+		}
+		pick = list[n].ID
+	default:
+		app.UI.Info("models of " + app.BackendName + " (/model N switches):")
+		for i, m := range list {
+			app.UI.Out.Println(fmt.Sprintf("  %d  %s  %s", i+1, m.ID, desc(m)))
+		}
+		return nil
+	}
+	if pick == cur {
+		return nil
+	}
+	name := app.BackendName
+	b := app.Cfg.Backends[name]
+	old := b.Model
+	b.Model = pick // for this run; the config file keeps its own value
+	app.Cfg.Backends[name] = b
+	if err := app.Connect(c, name); err != nil {
+		b.Model = old
+		app.Cfg.Backends[name] = b
+		return err
+	}
+	app.UI.Info("model " + pick)
+	return nil
 }

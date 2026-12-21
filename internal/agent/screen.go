@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -38,8 +39,8 @@ func (app *App) pushStatus() {
 			right = append(right, "effort "+e)
 		}
 	}
-	if m.Agent {
-		right = append(right, fmt.Sprintf("ctx %s/%s", fmtK(app.Agent.Eng.Estimate()), fmtK(app.Agent.Eng.Budget)))
+	if l := app.ctxLabel(); l != "" {
+		right = append(right, l)
 	}
 	if t := app.Agent.Totals; t.Requests > 0 {
 		right = append(right, fmt.Sprintf("session %d req · %s in · %s out", t.Requests, fmtK(t.PromptTokens), fmtK(t.CompletionTokens)))
@@ -50,10 +51,10 @@ func (app *App) pushStatus() {
 // autoConnect connects at the start without asking: to --backend, else to
 // the default backend if it runs, else to the first server that runs.
 func (app *App) autoConnect(c context.Context) {
-	app.UI.Out.StartSpinner(c, func() string { return "looking for a server…" })
-	defer app.UI.Out.StopSpinner()
 	if !app.backendFlag {
+		app.UI.Out.StartSpinner(c, func() string { return "looking for a server…" })
 		list := AddRunning(c, app.Cfg)
+		app.UI.Out.StopSpinner()
 		pick := ""
 		for _, s := range list {
 			if !s.Loading && s.Name == app.BackendName {
@@ -66,16 +67,39 @@ func (app *App) autoConnect(c context.Context) {
 			}
 		}
 		if pick == "" {
+			if !app.NonInteractive && app.offerStart(c) {
+				return
+			}
 			app.UI.Warn("no AI server is running")
 			app.UI.Info("start one, then press Ctrl+B (or type /backend) to connect")
 			return
 		}
 		app.BackendName, app.Backend = pick, app.Cfg.Backends[pick]
 	}
-	if err := app.Connect(c, app.BackendName); err != nil {
+	app.UI.Out.StartSpinner(c, func() string { return "connecting to " + app.BackendName + "…" })
+	err := app.Connect(c, app.BackendName)
+	app.UI.Out.StopSpinner()
+	if err != nil {
+		if app.offerStartFor(c, app.BackendName, err) {
+			return
+		}
 		app.UI.Error(err.Error())
 		app.UI.Info("press Ctrl+B (or type /backend) to pick a server")
 	}
+}
+
+// offerStartFor offers to start a backend that is not running (err is the
+// failed Connect) and reports whether it then connected.
+func (app *App) offerStartFor(c context.Context, name string, err error) bool {
+	var ue *llm.UnreachableError
+	b := app.Cfg.Backends[name]
+	if !errors.As(err, &ue) || b.Start == "" || app.NonInteractive {
+		return false
+	}
+	if !app.UI.Confirm(fmt.Sprintf("%s is not running. Start it (%s)?", name, clipRunes(b.Start, 60))) {
+		return false
+	}
+	return app.startAndConnect(c, name) == nil
 }
 
 // keyAction runs a shortcut from the input box.
@@ -110,10 +134,18 @@ func (app *App) keyAction(base context.Context, name string) {
 // serverPicker lists the running servers and switches to the one chosen.
 func (app *App) serverPicker(c context.Context) {
 	app.servers = AddRunning(c, app.Cfg)
+	running := map[string]bool{}
+	for _, s := range app.servers {
+		running[s.Name] = true
+	}
 	if len(app.servers) == 0 {
+		if app.offerStart(c) {
+			return
+		}
 		app.UI.Warn("no AI server is running")
 		return
 	}
+	offline := app.startable(running)
 	cur := ""
 	if app.Client != nil {
 		cur = app.BackendName
@@ -127,7 +159,14 @@ func (app *App) serverPicker(c context.Context) {
 				sel = i
 			}
 		}
+		for _, n := range offline {
+			items = append(items, term.Completion{Text: n, Desc: "not running · Enter starts it: " + clipRunes(app.Cfg.Backends[n].Start, 50)})
+		}
 		n := app.Screen.Choose("server:", items, sel)
+		if n >= len(app.servers) {
+			_ = app.startAndConnect(c, offline[n-len(app.servers)])
+			return
+		}
 		if n < 0 || app.servers[n].Name == cur {
 			return
 		}

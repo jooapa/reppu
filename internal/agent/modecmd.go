@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -63,6 +64,8 @@ func (app *App) modeCommand(arg string) error {
 		return nil
 	case "edit":
 		return app.editMode(rest)
+	case "add":
+		return app.addMode(rest)
 	}
 	if rest != "" || app.Modes.Get(sub) == nil {
 		return fmt.Errorf("unknown mode %q (modes: %s; /mode edit %s creates it)", arg, strings.Join(app.Modes.Names(), ", "), sub)
@@ -79,6 +82,65 @@ func (app *App) modeCommand(arg string) error {
 	}
 	app.UI.Info("mode " + sub)
 	return nil
+}
+
+// addMode is /mode add FILE|URL [NAME]: show what the mode can do, ask,
+// install it and switch to it.
+func (app *App) addMode(arg string) error {
+	f := strings.Fields(arg)
+	if len(f) == 0 || len(f) > 2 {
+		return errors.New("usage: /mode add FILE|URL [NAME]")
+	}
+	src := f[0]
+	if !strings.Contains(src, "://") {
+		if strings.HasPrefix(src, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				src = filepath.Join(home, src[2:])
+			}
+		} else if !filepath.IsAbs(src) {
+			src = filepath.Join(app.Root, src)
+		}
+	}
+	data, name, err := modes.Fetch(context.Background(), src)
+	if err != nil {
+		return err
+	}
+	if len(f) == 2 {
+		name = f[1]
+	}
+	if err := modes.CheckName(name); err != nil {
+		return fmt.Errorf("%v (give one: /mode add %s NAME)", err, f[0])
+	}
+	m, err := modes.Parse(name, data)
+	if err != nil {
+		return fmt.Errorf("%s does not load: %v", f[0], err)
+	}
+	for _, l := range modes.Summary(m) {
+		app.UI.Info(l)
+	}
+	if app.Modes.Dir == "" {
+		return errors.New("there is no modes folder to install into")
+	}
+	dir := app.Modes.Dir
+	q := "install mode " + name + "?"
+	replace := false
+	if app.Modes.Get(name) != nil {
+		if name == "vanilla" {
+			return errors.New("vanilla is built in: give the new mode another name (/mode add " + f[0] + " NAME)")
+		}
+		q, replace = "replace your mode "+name+" with this one?", true
+	}
+	if !app.UI.Confirm(q) {
+		app.UI.Info("nothing installed")
+		return nil
+	}
+	path, err := modes.Add(dir, name, data, replace)
+	if err != nil {
+		return err
+	}
+	app.reloadModes()
+	app.UI.Info("installed " + path)
+	return app.modeCommand(name)
 }
 
 func (app *App) listModes() {

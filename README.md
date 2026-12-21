@@ -23,6 +23,8 @@ files is Reppu's own (`internal/yaml`).
 1. Start a local AI server. For example, with
    [llama.cpp](https://github.com/ggml-org/llama.cpp):
    `llama-server -m model.gguf` (it listens on `http://127.0.0.1:8080`).
+   Reppu can also start it for you: see `start` under
+   [Configuration](#configuration).
 2. Build and install Reppu (needs Go 1.26):
 
    ```
@@ -33,11 +35,20 @@ files is Reppu's own (`internal/yaml`).
    for `/usr/local/bin`); make sure that folder is on your `PATH`.
    `./build.sh` alone builds `./reppu`, and `GOOS`/`GOARCH` cross-compile.
    Without the script: `go build -trimpath -ldflags="-s -w" -o reppu .`
+
+   Reppu runs on Linux and macOS. On Windows, use it inside
+   [WSL](https://learn.microsoft.com/windows/wsl/): it runs commands with
+   bash and needs a Unix terminal.
 3. Run `reppu` in any folder. It connects to the server by itself; type a
    message, or `/` to see the commands.
 
 Reppu finds servers on this machine by itself; to give one a name or add a
 server elsewhere, see [Configuration](#configuration).
+
+**Releases:** `./build.sh release` runs the tests and builds
+`dist/reppu-VERSION-OS-ARCH.tar.gz` for Linux and macOS (x86-64 and arm64)
+plus `dist/SHA256SUMS`, ready to attach to a GitHub release. On a version
+tag (`v1.2.3`) the version comes from the tag.
 
 **Tests:** `./build.sh test` (or `go test ./...`). Tests that need example chat, code, larp and
 story mode files run when `REPPU_MODES_DIR` points to a folder with them,
@@ -55,6 +66,9 @@ reppu -b, --backend NAME    use this backend or running server, without asking
 reppu -e, --effort low      off | low | high | xhigh for this run
 reppu -m, --mode NAME       start in this mode (default: config default_mode, vanilla)
 reppu -r, --resume          resume the last session of this project
+reppu mode add FILE|URL     install a mode file (asks first; -n NAME, -y, --replace)
+reppu mode check FILE...    check mode files without installing them
+reppu mode list             list the installed modes
 ```
 
 Exit codes: 0 ok, 1 task failed, 2 usage error, 3 backend unreachable.
@@ -65,7 +79,9 @@ that are not on the allowlist are denied.
 Type `/` to see all commands for the current mode, with descriptions. Keep typing
 to narrow the list; Tab completes the selected entry, Up/Down select, and Enter
 runs a complete command (or fills in one that still needs an argument, then lists
-its values, e.g. `/effort ` shows off, low, high, xhigh, auto).
+its values, e.g. `/effort ` shows off, low, high, xhigh, auto). Commands that
+come from the current mode's file are shown in the mode's color, the
+built-in ones in grey.
 
 Mention files with `@path` (for example `fix the bug in @game.go`): the file's
 current contents are attached to that message, so the model does not have to
@@ -118,8 +134,10 @@ The status bar shows the mode, then what is happening:
   time it finished and the model.
 
 A bar at the top shows the session: its title on the left, and the
-effort, the session's totals (and, in agent modes, the context size) on the
-right.
+effort, how full the context is (`ctx 9.1K/16K`) and the session's totals on
+the right. Past 80% the meter adds the percentage and Reppu warns once:
+agent modes can `/compact`, and modes that keep a conversation leave the
+oldest messages out to make room.
 
 The input box wraps long text at word boundaries and grows with it. While
 the model works you can keep typing; Enter queues the message, which is
@@ -201,6 +219,7 @@ everywhere.
 | `/help`, `/quit` | the commands of this mode; exit (also Ctrl+D) |
 | `/mode [NAME]` | list modes, or switch |
 | `/mode edit [NAME]` | edit (or create) a mode file; files changed outside Reppu are read again by themselves |
+| `/mode add FILE\|URL [NAME]` | install a mode file: shows what it can do, asks, then switches to it |
 | `/new` | new blank session (memory and project files are kept) |
 | `/resume [N]` | list recent sessions, or resume one with all its contexts |
 | `/session` | this session's title and totals (every request: modes, code turns, titles) |
@@ -210,6 +229,8 @@ everywhere.
 | `/effort off\|low\|high\|xhigh\|auto` | thinking effort, per mode and saved with the session (auto: agent modes) |
 | `/config` | settings in the editor; editor, budget, output limit and think_display apply at once |
 | `/backend [NAME\|N]` | list the running servers, or switch and re-detect capabilities |
+| `/backend start\|stop [NAME]` | start a configured server (its `start` command) and connect; stop one Reppu started |
+| `/model [NAME\|N]` | list the server's models, or switch to one (for servers that serve several) |
 
 **The shared verbs.** When a mode has one of these, it means the same
 thing everywhere:
@@ -231,8 +252,32 @@ mode can add its own.
 
 Modes are files: `~/.config/reppu/modes/NAME.reppu.yaml` is mode `NAME`.
 The first run writes the built-in mode (vanilla) there; after that the
-folder is yours. To add a mode, put its file in that folder (or create one
-with `/mode edit NAME`), and `/mode NAME` switches to it.
+folder is yours. To add a mode, install its file (see below), put it in
+that folder yourself, or create one with `/mode edit NAME`; `/mode NAME`
+or Tab switches to it.
+
+### Installing and sharing modes
+
+A mode is one file, so sharing one is sharing a file: send it, or put it
+in a git repository. To install one:
+
+```
+reppu mode add story.reppu.yaml
+reppu mode add https://github.com/USER/REPO/blob/main/story.reppu.yaml
+```
+
+(or `/mode add …` inside Reppu). A GitHub page link is fetched as the raw
+file. Before anything is written, Reppu checks that the file loads and shows
+what the mode can do: its commands, whether it is the coding agent (runs
+commands and edits files, with approval), which project files its steps
+write or read, and whether it keeps state in `.reppu/`. It asks before
+installing and before replacing a mode with the same name. `-n NAME`
+installs under another name, `-y` skips the question (it never replaces
+without `--replace`).
+
+`reppu mode check FILE...` loads mode files exactly as Reppu would and
+reports the first problem in each, with its line, without installing them:
+handy while writing a mode.
 
 When Reppu updates vanilla, it replaces the file only if you never edited
 it, and says so; edited and deleted files are left alone. Files you change outside Reppu
@@ -383,7 +428,8 @@ warning. Example user config:
   "default_backend": "local",
   "backends": {
     "local":  {"url": "http://127.0.0.1:8080/v1", "model": "auto",
-               "start_hint": "llama-server -m model.gguf"},
+               "start": "llama-server -m ~/models/model.gguf --port 8080",
+               "on_exit": "stop"},
     "ollama": {"url": "http://127.0.0.1:11434/v1", "model": "llama3.2",
                "effort": false, "tools": true, "context": 131072}
   },
@@ -416,6 +462,20 @@ set `editor` or `modes_dir`. `/config` opens this file and applies editor,
 budget, output limit and `think_display` (`show` streams
 thinking text, `hide` shows a spinner) at once.
 
+**Starting servers.** A backend's `start` is a shell command that starts
+its server. When no server is running, Reppu offers to run it (at the
+start, with Ctrl+B, or when `/backend NAME` finds it down), waits until the
+server lists its models (the spinner shows the time; Esc stops waiting
+and leaves it starting) and connects. The output goes to
+`~/.local/state/reppu/servers/NAME.log`, and the last lines are shown if the
+command fails. `/backend start [NAME]` starts one by hand. The server runs
+in its own session, so it is not tied to the terminal. `on_exit` says what
+happens when Reppu exits: `keep` (default) leaves it running, `stop` stops
+it if Reppu started it (also `/backend stop`), and `sleep` sends
+`POST /sleep` to servers that can free their memory that way. Only your own
+config can set `start` and `on_exit`, never a project's. `start_hint` is
+just text: shown in the error when the server cannot be reached.
+
 Backend capabilities (`effort`, `tools`) may be `true`, `false` or
 `"probe"` (the default for new backends: detected once and cached in
 `~/.cache/reppu/caps.json`). `"model": "auto"` uses the first model the
@@ -434,6 +494,7 @@ Files reppu keeps:
 | `~/.config/reppu/modes/*.reppu.yaml` | the modes |
 | `~/.config/reppu/projects/<sha256(root)>.json` | per-project allow/deny rules |
 | `~/.local/state/reppu/history` | input history |
+| `~/.local/state/reppu/servers/<backend>.log` | output of servers Reppu started |
 | `~/.cache/reppu/caps.json` | backend capability cache |
 
 `.reppu/` is added to `.git/info/exclude` automatically.
@@ -538,11 +599,17 @@ Files reppu keeps:
   (`TCIFLUSH`), so type-ahead cannot answer it.
 - **Project config cannot loosen safety:** `.reppu/config.json` may not add
   to `allow`, remove from `always_ask`, disable the sandbox, enable network,
-  disable backups, add/redirect backends, or set the editor or modes folder.
+  disable backups, add/redirect backends, set a backend's `start` command
+  or `on_exit`, or set the editor or modes folder.
 - **Network:** reppu itself only dials the host:port of configured backends
   and, to find running servers, ports on this machine that you (or a known AI
   server) listen on: one `GET /v1/models` each, at the start (unless `--backend` is given), for Ctrl+B,
-  `/backend` and for an unknown `--backend` name (enforced in its HTTP dialer, no proxies). No telemetry, no update checks.
+  `/backend` and for an unknown `--backend` name (enforced in its HTTP dialer, no proxies). Beyond that it
+  makes only the requests you ask for: `reppu mode add URL` (or `/mode add
+  URL`) downloads that one file, and `on_exit: sleep` posts `/sleep` to the
+  backend. No telemetry, no update checks.
+- **Starting servers:** Reppu runs a backend's `start` command only from your
+  own config and only after you choose it in the menu or answer yes.
 - **Undo:** every write and edit is backed up first; `/undo` restores and
   `/diff` shows the session's changes.
 

@@ -324,7 +324,7 @@ func TestSharedVerbs(t *testing.T) {
 	for _, c := range h.app.Complete("/") {
 		names = append(names, c.Text)
 	}
-	want := "/help /mode /new /resume /session /memory /remember /effort /config /backend /quit /context /system /undo /retry"
+	want := "/help /mode /new /resume /session /memory /remember /effort /config /backend /model /quit /context /system /undo /retry"
 	if strings.Join(names, " ") != want {
 		t.Fatalf("vanilla menu:\n%s\nwant\n%s", strings.Join(names, " "), want)
 	}

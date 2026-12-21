@@ -356,9 +356,17 @@ func menuLines(menu []Completion, sel, width int) []string {
 		if r := []rune(line); width > 1 && len(r) > width-1 {
 			line = string(r[:width-1])
 		}
-		if i == sel {
+		switch {
+		case i == sel && c.Accent != "":
+			line = "\x1b[7;" + c.Accent + "m" + line + "\x1b[0m"
+		case i == sel:
 			line = "\x1b[7m" + line + "\x1b[0m" // reverse video for the selection
-		} else {
+		case c.Accent != "":
+			// The name in the mode's color, the description dim as usual.
+			r := []rune(line)
+			k := min(len(r), 2+len([]rune(c.Text)))
+			line = "\x1b[" + c.Accent + "m" + string(r[:k]) + "\x1b[0;2m" + string(r[k:]) + "\x1b[0m"
+		default:
 			line = "\x1b[2m" + line + "\x1b[0m"
 		}
 		out = append(out, line)

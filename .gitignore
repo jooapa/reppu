@@ -2,3 +2,4 @@
 .reppu/
 *.test
 testdata/
+/dist/

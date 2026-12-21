@@ -222,3 +222,33 @@ func TestSigtermKillsRunningCommand(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 }
+
+func TestModeCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "cfg"))
+	good := filepath.Join(dir, "tiny.reppu.yaml")
+	os.WriteFile(good, []byte("description: tiny\ninput:\n  steps:\n    - info: hi\n"), 0o600)
+	bad := filepath.Join(dir, "bad.reppu.yaml")
+	os.WriteFile(bad, []byte("description: bad\n"), 0o600)
+	var out, errOut strings.Builder
+	if code := modeMain([]string{"check", good, bad}, strings.NewReader(""), &out, &errOut); code != 1 ||
+		!strings.Contains(out.String(), "✓") || !strings.Contains(errOut.String(), "input: is missing") {
+		t.Fatalf("check: %d %q %q", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	if code := modeMain([]string{"add", good}, strings.NewReader("n\n"), &out, &errOut); code != 1 || !strings.Contains(out.String(), "nothing installed") {
+		t.Fatalf("add declined: %d %q", code, out.String())
+	}
+	if code := modeMain([]string{"add", good}, strings.NewReader("y\n"), &out, &errOut); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out.String(), errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cfg", "reppu", "modes", "tiny.reppu.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if code := modeMain([]string{"add", "-y", good}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "--replace") {
+		t.Fatalf("add over existing with -y: %d %q", code, errOut.String())
+	}
+	if code := modeMain([]string{"add", "-y", "--replace", "-n", "other", good}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("add as other: %d %q", code, errOut.String())
+	}
+}

@@ -8,6 +8,9 @@ type Completion struct {
 	Desc    string // short description shown next to it
 	Final   bool   // true when the command needs no further arguments
 	NoSpace bool   // do not add a space after accepting (e.g. a directory)
+	// Accent is an SGR foreground (like "38;5;6") for the name: commands
+	// that come from the current mode are shown in the mode's color.
+	Accent string
 }
 
 // Completer returns completions for the current input line. It is called

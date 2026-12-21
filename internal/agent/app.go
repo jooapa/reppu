@@ -80,6 +80,12 @@ type App struct {
 	sandboxNote    string
 	tty            *os.File // /dev/tty opened for answers (piped stdin)
 
+	started map[string]*startedServer // servers Reppu started (on_exit)
+	used    map[string]bool           // backends connected this run (on_exit: sleep)
+	exited  bool                      // serverOnExit ran
+
+	ctxWarned bool // warned that the context is nearly full
+
 	// /resume menu cache (completion asks once per line)
 	effortFlag  string // --effort for this run
 	title       string // session title ("" = none yet)
@@ -463,6 +469,10 @@ func (app *App) Connect(c context.Context, name string) error {
 	app.Content.Client = client
 	app.Content.SendEffort = sendEffort
 	app.Sess.Log("backend", map[string]any{"name": name, "url": b.URL, "model": model, "caps": caps, "effort": sendEffort})
+	if app.used == nil {
+		app.used = map[string]bool{}
+	}
+	app.used[name] = true
 	app.pushStatus()
 	return nil
 }
@@ -541,6 +551,7 @@ func (app *App) RunInput(base context.Context, line string) (bool, error) {
 	}()
 	defer app.UI.endTable() // the last line may be a table row
 	app.reloadIfChanged()
+	defer app.warnContext()
 	if strings.HasPrefix(line, "/") {
 		return app.command(c, strings.TrimSpace(line))
 	}
@@ -827,6 +838,7 @@ func (app *App) RunOnce(base context.Context, task string) int {
 
 // Close flushes and closes session files.
 func (app *App) Close() {
+	app.serverOnExit()
 	app.endSession()
 	if app.tty != nil {
 		app.tty.Close()
@@ -839,6 +851,7 @@ const helpText = `Everywhere:
   /help, /quit                   this list; exit (also Ctrl+D)
   /mode [NAME]                   list modes, or switch
   /mode edit [NAME]              edit (or create) a mode file
+  /mode add FILE|URL [NAME]      install a mode file (shows what it can do first)
   /new                           new blank session (memory and project files are kept)
   /resume [N]                    list recent sessions, or resume one
   /session [title TEXT | del N]  this session's title and totals; rename; delete a saved one
@@ -846,7 +859,9 @@ const helpText = `Everywhere:
   /remember TEXT                 add one fact to memory
   /effort off|low|high|xhigh|auto  thinking effort (auto: code modes)
   /config                        settings, in the editor
-  /backend [NAME|N]              list the running servers, or switch`
+  /backend [NAME|N]              list the running servers, or switch
+  /backend start|stop [NAME]     start a configured server (its "start" command); stop one Reppu started
+  /model [NAME|N]                list the server's models, or switch to one`
 
 const helpTail = `Type / for a command menu, @path to attach a file or image (Tab completes, Esc closes),
 Ctrl+V to paste an image or text.`
@@ -913,6 +928,8 @@ func (app *App) command(c context.Context, line string) (bool, error) {
 		return true, app.editConfig()
 	case "backend":
 		return true, app.backendCommand(c, arg)
+	case "model":
+		return true, app.modelCommand(c, arg)
 	case "effort":
 		e := config.NormalizeEffort(arg)
 		if e == "auto" && !app.mode().Agent {

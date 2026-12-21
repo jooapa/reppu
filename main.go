@@ -34,6 +34,8 @@ Usage:
   reppu "add a save button"   run one task, then stay interactive
   reppu -p "task"             run one task non-interactively and exit
                                (commands not on the allowlist are denied)
+  reppu mode add FILE|URL     install a mode file (reppu mode -h: more)
+  reppu mode check FILE       check a mode file without installing it
 Options:
   -C DIR                use DIR as the project root
   -b, --backend NAME    use this backend (from config, or a running server
@@ -56,6 +58,9 @@ func main() {
 func run(args []string) int {
 	if len(args) > 0 && args[0] == "__sandbox" {
 		return safety.SandboxMain(args[1:])
+	}
+	if len(args) > 0 && args[0] == "mode" {
+		return modeMain(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	}
 	defer term.RestoreTerminal()
 	fs := flag.NewFlagSet("reppu", flag.ContinueOnError)

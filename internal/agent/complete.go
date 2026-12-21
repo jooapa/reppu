@@ -19,6 +19,7 @@ type cmdSpec struct {
 	// optDesc describes opts; needMore marks options that take more text.
 	optDesc  map[string]string
 	needMore bool
+	accent   string // the mode's color, for commands that come from the mode
 }
 
 // commandSpecs are the built-in commands of every mode. Everything else
@@ -33,7 +34,8 @@ var commandSpecs = []cmdSpec{
 	{name: "remember", args: "TEXT", desc: "add one fact to memory"},
 	{name: "effort", args: "LEVEL", desc: "thinking effort", opts: []string{"off", "low", "high", "xhigh", "auto"}},
 	{name: "config", desc: "settings, in the editor"},
-	{name: "backend", args: "[NAME|N]", desc: "list running servers, or switch to one"},
+	{name: "backend", args: "[NAME|N|start|stop]", desc: "list running servers, switch, or start/stop a configured one"},
+	{name: "model", args: "[NAME|N]", desc: "list the server's models, or switch to one"},
 	{name: "quit", desc: "exit (also Ctrl+D)"},
 }
 
@@ -43,6 +45,7 @@ var optionDesc = map[string]string{
 	"effort high": "thinks things through", "effort xhigh": "longest thinking, slowest",
 	"effort auto":   "pick low or high per message (code modes)",
 	"mode edit":     "edit a mode file (NAME, or the current mode)",
+	"mode add":      "install a mode file from a path or URL",
 	"session title": "rename this session", "session del": "delete a saved session (number from /resume)",
 }
 
@@ -58,7 +61,7 @@ func (app *App) optionsFor(s cmdSpec) []string {
 		sort.Strings(names)
 		return names
 	case s.name == "mode" && app.Modes != nil:
-		return append(app.Modes.Names(), "edit")
+		return append(app.Modes.Names(), "edit", "add")
 	case s.name == "resume" && app.Root != "":
 		var out []string
 		for i := range app.recentSessions(20) {
@@ -109,8 +112,9 @@ func (app *App) specsForMode() []cmdSpec {
 		return out
 	}
 	m := app.mode()
+	accent, _ := term.ModeColor(m.Name, m.Color)
 	for _, c := range m.Commands {
-		sp := cmdSpec{name: c.Name, args: c.Args, desc: c.Help, optDesc: map[string]string{}}
+		sp := cmdSpec{name: c.Name, args: c.Args, desc: c.Help, optDesc: map[string]string{}, accent: accent}
 		for _, o := range c.Options {
 			sp.opts = append(sp.opts, o.Name)
 			sp.optDesc[o.Name] = o.Help
@@ -143,7 +147,7 @@ func (app *App) Complete(line string) []term.Completion {
 			if s.args != "" {
 				desc = s.args + " · " + desc
 			}
-			out = append(out, term.Completion{Text: "/" + s.name, Desc: desc, Final: s.args == "" || strings.HasPrefix(s.args, "[")})
+			out = append(out, term.Completion{Text: "/" + s.name, Desc: desc, Final: s.args == "" || strings.HasPrefix(s.args, "["), Accent: s.accent})
 		}
 		return out
 	}
@@ -158,8 +162,8 @@ func (app *App) Complete(line string) []term.Completion {
 		var out []term.Completion
 		for _, o := range app.optionsFor(s) {
 			if strings.HasPrefix(o, strings.ToLower(rest)) {
-				final := !s.needMore && !(s.name == "mode" && o == "edit") && s.name != "session"
-				out = append(out, term.Completion{Text: "/" + s.name + " " + o, Desc: app.optionHelp(s, o), Final: final})
+				final := !s.needMore && !(s.name == "mode" && (o == "edit" || o == "add")) && s.name != "session"
+				out = append(out, term.Completion{Text: "/" + s.name + " " + o, Desc: app.optionHelp(s, o), Final: final, Accent: s.accent})
 			}
 		}
 		return out

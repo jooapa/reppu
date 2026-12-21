@@ -70,6 +70,13 @@ type Backend struct {
 	Tools     Cap    `json:"tools"`
 	Context   int    `json:"context"`
 	StartHint string `json:"start_hint"`
+	// Start is a shell command that starts the server; Reppu offers to run
+	// it when the server is not running. Only the user config may set it.
+	Start string `json:"start"`
+	// OnExit is what happens to the server when Reppu exits: keep (the
+	// default), stop (only a server Reppu started) or sleep (POST /sleep,
+	// for servers that can free their memory).
+	OnExit string `json:"on_exit"`
 }
 
 // Approval holds the command approval and sandbox policy.
@@ -145,7 +152,8 @@ var knownTop = map[string]bool{
 	"editor": true, "default_mode": true, "modes_dir": true, "session_titles": true,
 }
 var knownApproval = map[string]bool{"allow": true, "always_ask": true, "sandbox": true, "network_in_commands": true}
-var knownBackend = map[string]bool{"url": true, "model": true, "effort": true, "tools": true, "context": true, "start_hint": true}
+var knownBackend = map[string]bool{"url": true, "model": true, "effort": true, "tools": true, "context": true, "start_hint": true,
+	"start": true, "on_exit": true}
 
 // unknownKeys returns warnings for keys reppu does not know.
 func unknownKeys(src string, data []byte) []string {
@@ -241,6 +249,11 @@ func (c *Config) Validate() error {
 		}
 		if b.Model == "" {
 			return fmt.Errorf("backends.%s.model is empty (use \"auto\" to pick the first model)", name)
+		}
+		switch b.OnExit {
+		case "", "keep", "stop", "sleep":
+		default:
+			return fmt.Errorf("backends.%s.on_exit must be keep, stop or sleep, got %q", name, b.OnExit)
 		}
 	}
 	if c.BudgetTokens < 1000 {
@@ -385,6 +398,12 @@ func ApplyProject(cfg *Config, data []byte) ([]string, error) {
 			b.URL = ob.URL
 			cfg.Backends[name] = b
 			w = append(w, fmt.Sprintf("project config may not change the url of backend %q (ignored)", name))
+		}
+		// start runs a program: only the user decides what that is.
+		if ob.Start != b.Start || ob.OnExit != b.OnExit {
+			b.Start, b.OnExit = ob.Start, ob.OnExit
+			cfg.Backends[name] = b
+			w = append(w, fmt.Sprintf("project config may not set start or on_exit of backend %q (ignored)", name))
 		}
 	}
 	return w, nil

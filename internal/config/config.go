@@ -73,9 +73,9 @@ type Backend struct {
 	// Start is a shell command that starts the server; Reppu offers to run
 	// it when the server is not running. Only the user config may set it.
 	Start string `json:"start"`
-	// OnExit is what happens to the server when Reppu exits: keep (the
-	// default), stop (only a server Reppu started) or sleep (POST /sleep,
-	// for servers that can free their memory).
+	// OnExit is what happens to the server when Reppu exits: stop (the
+	// default: stop it if Reppu started it, else ask it to sleep), sleep
+	// (POST /sleep, for servers that can free their memory) or keep.
 	OnExit string `json:"on_exit"`
 	// OnSwitch is what happens to the server when Reppu switches to another
 	// one: stop (the default: stop it if Reppu started it, else ask it to

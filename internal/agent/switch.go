@@ -202,10 +202,7 @@ func (app *App) connectModel(c context.Context, name, model string) error {
 // any other to sleep; sleep asks it to sleep (POST /sleep).
 func (app *App) release(name, why string) {
 	b := app.Cfg.Backends[name]
-	how := b.OnSwitch
-	if how == "" {
-		how = "stop"
-	}
+	how := app.leavePolicy(name, why)
 	if how == "keep" {
 		return
 	}
@@ -214,7 +211,7 @@ func (app *App) release(name, why string) {
 		app.stopServer(name, 10*time.Second)
 		return
 	}
-	if sleepServer(b.URL) {
+	if sleepServer(b.URL, 30*time.Second) {
 		app.UI.Info(name + " is asleep: its memory is free until it is used again (on_" + why + ")")
 	}
 }
@@ -230,7 +227,7 @@ func (app *App) stopCurrent(c context.Context) error {
 	case app.started[name] != nil && app.started[name].running():
 		app.stopServer(name, 10*time.Second)
 		app.UI.Info("stopped " + name)
-	case sleepServer(app.Cfg.Backends[name].URL):
+	case sleepServer(app.Cfg.Backends[name].URL, 30*time.Second):
 		app.UI.Info(name + " is asleep: its memory is free; the next message wakes it")
 		return nil // still connected: it wakes on the next request
 	default:
@@ -243,9 +240,9 @@ func (app *App) stopCurrent(c context.Context) error {
 
 // sleepServer asks a server to free its memory (POST /sleep, as Extensa
 // has) and reports whether it did; servers without it answer 404.
-func sleepServer(baseURL string) bool {
+func sleepServer(baseURL string, timeout time.Duration) bool {
 	u := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1") + "/sleep"
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
 	if err != nil {

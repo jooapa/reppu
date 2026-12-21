@@ -131,6 +131,11 @@ func (app *App) startServer(c context.Context, name string) error {
 		cmd := exec.Command("sh", "-c", b.Start)
 		cmd.Stdout, cmd.Stderr = f, f
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if app.leavePolicy(name, "exit") == "stop" {
+			// If Reppu dies without cleaning up (kill -9, a crash), the
+			// kernel stops the server too (Linux).
+			setParentDeathSignal(cmd.SysProcAttr)
+		}
 		if err := cmd.Start(); err != nil {
 			f.Close()
 			return fmt.Errorf("could not start %s: %v", name, err)
@@ -207,18 +212,35 @@ func (app *App) serverOnExit() {
 		names[n] = true
 	}
 	for n := range names {
-		switch app.Cfg.Backends[n].OnExit {
-		case "stop":
-			if s := app.started[n]; s != nil && s.running() && !app.NonInteractive {
+		how := app.leavePolicy(n, "exit")
+		if how == "keep" {
+			continue
+		}
+		if s := app.started[n]; how == "stop" && s != nil && s.running() {
+			if !app.NonInteractive {
 				fmt.Fprintf(os.Stderr, "reppu: stopping %s…\n", n)
 			}
 			app.stopServer(n, 10*time.Second)
-		case "sleep":
-			if app.used[n] {
-				sleepServer(app.Cfg.Backends[n].URL)
-			}
+			continue
+		}
+		if app.used[n] {
+			sleepServer(app.Cfg.Backends[n].URL, 5*time.Second)
 		}
 	}
+}
+
+// leavePolicy is what happens to a backend's server when Reppu leaves it (why:
+// "switch" or "exit"): stop (the default), sleep or keep.
+func (app *App) leavePolicy(name, why string) string {
+	b := app.Cfg.Backends[name]
+	how := b.OnExit
+	if why == "switch" {
+		how = b.OnSwitch
+	}
+	if how == "" {
+		how = "stop"
+	}
+	return how
 }
 
 // backendStartStop handles /backend start [NAME] and /backend stop [NAME].

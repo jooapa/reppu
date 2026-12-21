@@ -185,3 +185,15 @@ func TestLogCommand(t *testing.T) {
 	}
 	h.app.serverOnExit()
 }
+
+func TestExitStopsStartedServerByDefault(t *testing.T) {
+	h := newHarness(t, hopt{})
+	h.cfg.Backends["d"] = config.Backend{URL: h.srv.BaseURL(), Model: "auto", Effort: config.CapTrue, Tools: config.CapFalse, Start: "exec sleep 60"}
+	if err := h.app.startAndConnect(context.Background(), "d"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.serverOnExit() // no on_exit set: stop
+	if h.app.started["d"].running() {
+		t.Fatal("a server Reppu started outlived it")
+	}
+}

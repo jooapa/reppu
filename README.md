@@ -1,5 +1,7 @@
 # Reppu
 
+![Reppu in a terminal](.github/img/banner.png)
+
 **Local AI in your terminal.** One small binary, zero dependencies.
 
 Reppu is a full-screen chat for the AI server on your own machine
